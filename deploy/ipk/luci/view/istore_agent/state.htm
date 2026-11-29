@@ -201,9 +201,6 @@ table.sort(apks, function(a, b) return a.mtime > b.mtime end)
 .ia-tls { display:flex; gap:20px; padding:16px; align-items:flex-start; flex-wrap:wrap; }
 .ia-tls-l { flex:0 0 190px; min-width:170px; }
 .ia-tls-r { flex:1 1 320px; min-width:260px; border-left:1px solid rgba(127,127,127,.12); padding-left:20px; }
-@media (max-width:640px) {
-	.ia-tls-r { border-left:0; padding-left:0; border-top:1px solid rgba(127,127,127,.12); padding-top:12px; }
-}
 .ia-tls-state { display:flex; align-items:center; gap:7px; font-size:16px; font-weight:600; }
 .ia-tls-state.on { color:#1a9c62; }
 .ia-tls-state.off { color:#c08a1e; }
@@ -214,9 +211,19 @@ table.sort(apks, function(a, b) return a.mtime > b.mtime end)
 .ia-kv .k { opacity:.55; min-width:64px; flex:0 0 auto; }
 .ia-kv .v { flex:1; word-break:break-all; }
 .ia-kv .mono { font-family:monospace; font-size:11.5px; }
-.ia-tls-adv { margin-top:10px; border-top:1px solid rgba(127,127,127,.12); padding-top:9px; }
-.ia-tls-adv summary { font-size:12px; cursor:pointer; opacity:.75; }
-.ia-tls-form { margin-top:10px; }
+.ia-tls-sec { margin-top:14px; border-top:1px solid rgba(127,127,127,.12); padding-top:12px; }
+.ia-tls-sec-h { font-size:13px; font-weight:600; margin-bottom:10px; display:flex; align-items:center; gap:8px; }
+.ia-tls-tag { font-weight:400; font-size:11px; opacity:.55; background:rgba(127,127,127,.12);
+	padding:2px 8px; border-radius:999px; }
+.ia-tls-form { margin:0; }
+.ia-fl2 { display:flex; gap:10px; }
+.ia-fl2 .ia-fl { flex:1; min-width:0; }
+.ia-fl-inline { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+.ia-fl-inline span { margin:0; flex:0 0 40px; }
+.ia-fl-row { display:flex; align-items:flex-end; gap:14px; margin-bottom:10px; flex-wrap:wrap; }
+.ia-fl-domain { flex:1 1 260px; margin-bottom:0; }
+.ia-tls-foot { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding-bottom:2px; }
+.ia-tls-tip { font-size:11.5px; opacity:.55; }
 .ia-fl { display:block; margin-bottom:10px; }
 .ia-fl span { display:block; font-size:11px; opacity:.6; margin-bottom:4px; }
 .ia-fl input, .ia-fl textarea { width:100%; box-sizing:border-box; font-family:monospace;
@@ -253,6 +260,10 @@ body.dark .ia-dlg, [data-darkmode="true"] .ia-dlg { background:#1b1d21; color:#e
 .ia-dlg .foot button { flex:1; padding:9px 0; border-radius:9px; font-size:13px;
 	border:1px solid rgba(127,127,127,.35); background:transparent; color:inherit; cursor:pointer; }
 .ia-empty { padding:18px 0; font-size:12px; opacity:.65; line-height:1.8; }
+@media (max-width:640px) {
+	.ia-tls-r { border-left:0; padding-left:0; border-top:1px solid rgba(127,127,127,.12); padding-top:12px; width:100%; }
+	.ia-fl2 { flex-direction:column; gap:0; }
+}
 </style>
 
 <div class="ia-state">
@@ -286,6 +297,7 @@ body.dark .ia-dlg, [data-darkmode="true"] .ia-dlg { background:#1b1d21; color:#e
 
 <div class="ia-card">
 	<div class="ia-card-h">加密连接</div>
+
 	<div class="ia-tls">
 		<div class="ia-tls-l">
 			<div class="ia-tls-state <%= tls.enabled and "on" or "off" %>">
@@ -294,7 +306,7 @@ body.dark .ia-dlg, [data-darkmode="true"] .ia-dlg { background:#1b1d21; color:#e
 			<div class="ia-tls-meta">
 				<%= tls.enabled and ("端口 " .. tostring(tls.port or 8444)) or "当前为明文 HTTP" %>
 			</div>
-			<div class="ia-tls-kind"><%= (tls.mode == "custom") and "自有域名证书" or "路由器自动签发" %></div>
+			<div class="ia-tls-kind">当前：<%= (tls.mode == "custom") and "自己的证书" or "路由器自动签发" %></div>
 			<% if tls.enabled then %>
 				<a class="ia-btn ghost" href="<%= tls_url %>?m=off">关闭加密</a>
 			<% else %>
@@ -311,29 +323,39 @@ body.dark .ia-dlg, [data-darkmode="true"] .ia-dlg { background:#1b1d21; color:#e
 			<% if tls.fp and tls.fp ~= "" then %>
 			<div class="ia-kv"><span class="k">SHA-256</span><span class="v mono"><%= tls.fp %></span></div>
 			<% end %>
-			<details class="ia-tls-adv">
-				<summary>用自己的证书（域名 + Let's Encrypt）</summary>
-				<form method="post" action="<%= tls_url %>" class="ia-tls-form">
-					<label class="ia-fl">
-						<span>域名（证书里包含的名字）</span>
-						<input type="text" name="domain" placeholder="router.example.com"
-							value="<%= tls.domain or "" %>" />
-					</label>
-					<label class="ia-fl">
-						<span>证书（PEM，fullchain 也行）</span>
-						<textarea name="cert" rows="6" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-					</label>
-					<label class="ia-fl">
-						<span>私钥（PEM，不能带密码）</span>
-						<textarea name="key" rows="6" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
-					</label>
-					<button type="submit" class="ia-btn">上传并启用</button>
-					<div class="ia-note">
-						校验 PEM 格式、私钥无密码、两者成对；任何一项不过都会拒绝并保留旧证书。
-					</div>
-				</form>
-			</details>
 		</div>
+	</div>
+
+	<div class="ia-tls-sec">
+		<div class="ia-tls-sec-h">
+			<span>用自己的证书</span>
+			<span class="ia-tls-tag">域名 + Let's Encrypt</span>
+		</div>
+		<form method="post" action="<%= tls_url %>" class="ia-tls-form">
+			<div class="ia-fl-row">
+				<label class="ia-fl ia-fl-domain">
+					<span>域名</span>
+					<input type="text" name="domain" placeholder="router.example.com"
+						value="<%= tls.domain or "" %>" />
+				</label>
+				<div class="ia-tls-foot">
+					<button type="submit" class="ia-btn">上传并启用</button>
+					<span class="ia-tls-tip">先校验格式与配对，失败保留原证书</span>
+				</div>
+			</div>
+			<div class="ia-fl2">
+				<label class="ia-fl">
+					<span>证书 PEM</span>
+					<textarea name="cert" rows="6"
+						placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+				</label>
+				<label class="ia-fl">
+					<span>私钥 PEM（不能带密码）</span>
+					<textarea name="key" rows="6"
+						placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+				</label>
+			</div>
+		</form>
 	</div>
 </div>
 
