@@ -121,7 +121,9 @@ enum Api {
                                 delegateQueue: nil)
             pinnedFp = Tls.fingerprint
         }
-        return pinned!
+        // pinned 刚被赋值，理论上不会为 nil；用 ?? .shared 兜底，
+        // 避免将来有人改动这段时留一个崩溃点
+        return pinned ?? .shared
     }
 
     private static func exec(base: String, token: String, method: String,
