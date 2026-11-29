@@ -1,4 +1,6 @@
 import Foundation
+import CryptoKit
+import Security
 
 /// 连接会话：路由器地址 + 令牌。
 ///
@@ -75,3 +77,95 @@ enum Session {
         return s
     }
 }
+
+/// 加密连接（HTTPS）。
+///
+/// 和 Android 的 `Tls.java`、鸿蒙的 `Tls.ets` 同一套规则：路由器用自签证书，
+/// 客户端只信任拿到的那一张，别的证书一律握手失败。
+///
+/// iOS 的钩子在 `URLSessionDelegate.urlSession(_:didReceive challenge:)`，
+/// 比鸿蒙方便（不需要落盘证书），比 Android 稍微绕一点（要自己建 session）。
+enum Tls {
+
+    private static let kOn = "tls.on"
+    private static let kFp = "tls.fp"
+    private static let kPort = "tls.port"
+
+    private static var d: UserDefaults { .standard }
+
+    static var enabled: Bool { d.bool(forKey: kOn) && !fingerprint.isEmpty }
+
+    static var fingerprint: String { d.string(forKey: kFp) ?? "" }
+
+    static var port: Int {
+        let v = d.integer(forKey: kPort)
+        return v > 0 ? v : 8444
+    }
+
+    /// http://host:8443 → https://host:8444；已经是 https 就只换端口
+    static func encryptBase(_ base: String) -> String {
+        var b = base.trimmingCharacters(in: .whitespaces)
+        if b.hasPrefix("https://") {
+            b = String(b.dropFirst(8))
+        } else if b.hasPrefix("http://") {
+            b = String(b.dropFirst(7))
+        }
+        if let slash = b.firstIndex(of: "/") {
+            b = String(b[b.startIndex..<slash])
+        }
+        if let colon = b.lastIndex(of: ":"), !b.hasSuffix("]") {
+            b = String(b[b.startIndex..<colon])
+        }
+        return "https://\(b):\(port)"
+    }
+
+    static func save(fingerprint fp: String, port p: Int) {
+        d.set(true, forKey: kOn)
+        d.set(fp, forKey: kFp)
+        d.set(p > 0 ? p : 8444, forKey: kPort)
+    }
+
+    static func off() {
+        d.set(false, forKey: kOn)
+    }
+
+    /// 当前请求该用的 base
+    static func base(for raw: String) -> String {
+        enabled ? encryptBase(raw) : raw
+    }
+}
+
+/// 只认指纹的 URLSession 委托。
+///
+/// 不用「全部信任」：那样中间人可以随插随用，加密就成了摆设。
+final class PinDelegate: NSObject, URLSessionDelegate {
+
+    private let want: String
+
+    init(fingerprint: String) {
+        want = fingerprint.uppercased()
+    }
+
+    func urlSession(_ session: URLSession,
+                    didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition,
+                                                  URLCredential?) -> Void) {
+        guard challenge.protectionSpace.authenticationMethod
+                == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust,
+              let cert = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first
+        else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        let der = SecCertificateCopyData(cert) as Data
+        let digest = SHA256.hash(data: der).map { String(format: "%02X", $0) }.joined(separator: ":")
+        if digest == want {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            // 指纹变了说明证书换了（或者有人在中间），宁可失败也不放行
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
+    }
+}
+

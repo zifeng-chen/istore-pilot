@@ -40,27 +40,27 @@ enum Api {
     static func cached(_ path: String) -> J? { SnapCache.shared.get(path) }
 
     static func get(_ path: String, cache: Bool = true) async throws -> J {
-        let j = try await exec(base: Session.base, token: Session.token,
+        let j = try await exec(base: Tls.base(for: Session.base), token: Session.token,
                                method: "GET", path: path, body: nil, timeout: 15)
         if cache { SnapCache.shared.put(path, j) }
         return j
     }
 
     static func post(_ path: String, _ body: J? = nil, slow: Bool = false) async throws -> J {
-        try await exec(base: Session.base, token: Session.token,
+        try await exec(base: Tls.base(for: Session.base), token: Session.token,
                        method: "POST", path: path, body: body,
                        timeout: slow ? 180 : 20)
     }
 
     static func login(base: String, password: String) async throws -> J {
-        try await exec(base: Session.normalize(base), token: "",
+        try await exec(base: Tls.base(for: Session.normalize(base)), token: "",
                        method: "POST", path: "/api/v1/login",
                        body: ["password": password], timeout: 12)
     }
 
     /// 探活，不需要令牌
     static func ping(base: String) async throws -> J {
-        try await exec(base: Session.normalize(base), token: "",
+        try await exec(base: Tls.base(for: Session.normalize(base)), token: "",
                        method: "GET", path: "/api/v1/ping", body: nil, timeout: 6)
     }
 
@@ -106,6 +106,24 @@ enum Api {
         return min(base << UInt64(worst), 60_000_000_000)
     }
 
+    /// 带指纹校验的会话。没开加密时用系统默认会话。
+    private static var pinned: URLSession?
+    private static var pinnedFp: String = ""
+
+    private static func session(for path: String) -> URLSession {
+        guard Tls.enabled else { return .shared }
+        if pinned == nil || pinnedFp != Tls.fingerprint {
+            pinned?.invalidateAndCancel()
+            let cfg = URLSessionConfiguration.default
+            cfg.timeoutIntervalForRequest = 20
+            pinned = URLSession(configuration: cfg,
+                                delegate: PinDelegate(fingerprint: Tls.fingerprint),
+                                delegateQueue: nil)
+            pinnedFp = Tls.fingerprint
+        }
+        return pinned!
+    }
+
     private static func exec(base: String, token: String, method: String,
                              path: String, body: J?, timeout: TimeInterval) async throws -> J {
         guard let url = URL(string: base + path) else {
@@ -124,7 +142,7 @@ enum Api {
         }
 
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
+            let (data, resp) = try await Api.session(for: path).data(for: req)
             let j = try decode(data, resp as? HTTPURLResponse)
             note(path, ok: true)
             return j

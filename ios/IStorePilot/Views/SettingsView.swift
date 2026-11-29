@@ -24,6 +24,8 @@ struct SettingsView: View {
     @State private var uploads: [J] = []
     @State private var ping: J = [:]
     @State private var busy = ""
+    @State private var tlsOn = Tls.enabled
+    @State private var tlsMsg = ""
     @State private var popup: Popup?
     @State private var copyAddr: AddrCopy?
     @State private var showPwd = false
@@ -297,6 +299,11 @@ struct SettingsView: View {
                 plainRow(icon: "lan-gateway", title: "内网网关", note: "设备默认走这个地址",
                          value: Mask.addr(lan.objs("ipv4").first?.str("address") ?? "—"),
                          onTap: { showAddress("内网网关", lan.objs("ipv4").first?.str("address") ?? "") })
+                Hairline(inset: 62)
+                plainRow(icon: "security", title: "加密连接",
+                         note: tlsOn ? "已开启 · HTTPS \(Tls.port)" : "走 HTTPS，App 会记住路由器证书",
+                         value: tlsOn ? "已开启" : "已关闭",
+                         onTap: { toggleTls() })
 
                 Hairline(inset: 62)
                 row(icon: "network-settings", title: "宽带详情与配置",
@@ -727,6 +734,43 @@ struct SettingsView: View {
                               body: action == "restart_network"
                               ? "网络服务正在重启，十几秒后恢复。"
                               : "路由器马上会断开，大约 1 分钟后自动恢复。")
+            }
+        }
+    }
+
+    /// 加密连接开关：和 Android / 鸿蒙 同一套流程。
+    /// 打开时先让路由器起 HTTPS，再取证书存指纹，最后用 https 探活；
+    /// 探活不通立刻回滚 —— 否则用户会遇到「点一下，之后再也连不上」。
+    private func toggleTls() {
+        let want = !tlsOn
+        Task {
+            do {
+                _ = try await Api.post("/api/v1/tls", ["enabled": want])
+                if !want {
+                    Tls.off()
+                    await MainActor.run { tlsOn = false }
+                    return
+                }
+                let c = try await Api.get("/api/v1/tls/cert", cache: false)
+                let pem = c.str("pem")
+                let fp = c.str("fingerprint")
+                guard !pem.isEmpty, !fp.isEmpty else {
+                    await MainActor.run { tlsMsg = "路由器没能生成证书" }
+                    return
+                }
+                Tls.save(fingerprint: fp, port: c.int("port"))
+                do {
+                    _ = try await Api.get("/api/v1/ping", cache: false)
+                    await MainActor.run { tlsOn = true }
+                } catch {
+                    Tls.off()
+                    await MainActor.run {
+                        tlsOn = false
+                        tlsMsg = "HTTPS 连不通，已退回明文"
+                    }
+                }
+            } catch {
+                await MainActor.run { tlsMsg = error.localizedDescription }
             }
         }
     }
