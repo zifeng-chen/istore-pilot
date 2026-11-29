@@ -73,53 +73,48 @@ public class SpeedActivity extends BaseActivity {
     // ---------------------------------------------------------------- 界面
 
     private View buildUi() {
-        ScrollView sc = new ScrollView(this);
-        sc.setFillViewport(true);
+        // 和其它二级页（网络 / 硬件）保持一致：MaterialToolbar + 卡片内 16dp 行距。
+        // 之前这里是手搓的「‹ + 大标题」，卡片又是直接 addView，内容贴着圆角边，
+        // 单独看还行，和 App 其它页面放一起就显得不是一套东西。
+        com.google.android.material.appbar.MaterialToolbar toolbar =
+                new com.google.android.material.appbar.MaterialToolbar(this);
+        toolbar.setTitle("网络测速");
+        toolbar.setNavigationIcon(R.drawable.ic_back);
+        toolbar.setNavigationIconTint(Ui.color(this, R.color.text_primary));
+        toolbar.setNavigationOnClickListener(v -> finish());
+        toolbar.setBackgroundColor(Ui.color(this, R.color.app_bg));
+
         LinearLayout root = Ui.column(this);
-        root.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 24));
+        root.setBackgroundColor(Ui.color(this, R.color.app_bg));
+        root.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 28));
 
-        // 头部
-        LinearLayout head = Ui.row(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView back = Ui.text(this, "‹", 26, R.color.text_primary);
-        back.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 12), 0);
-        back.setOnClickListener(v -> finish());
-        head.addView(back);
-        LinearLayout titles = Ui.column(this);
-        TextView pageTitle = Ui.largeTitle(this, "网络测速");
-        // largeTitle 默认是 BOLD，这个页面标题压在返回箭头旁边，太重了
-        pageTitle.setTypeface(android.graphics.Typeface.create("sans-serif-medium",
-                android.graphics.Typeface.NORMAL));
-        titles.addView(pageTitle);
-        titles.addView(Ui.text(this, "FastNet · Ookla 节点", 12, R.color.text_secondary));
-        head.addView(titles);
-        root.addView(head);
+        // ---------------- 测速主卡 ----------------
+        Ui.Card card = Ui.card(this);
+        card.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 16));
 
-        // 主卡
-        Ui.Card card = new Ui.Card(this);
-        LinearLayout nodeRow = Ui.row(this);
-        nodeRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout nodeCol = Ui.column(this);
-        nodeCol.addView(Ui.label(this, "测速节点"));
-        tvNode = Ui.value(this, "自动选择");
-        nodeCol.addView(tvNode);
-        nodeRow.addView(nodeCol, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        // 之前文字色用的是 accent_soft（那是给背景的浅色），压在浅底上几乎看不见
-        TextView pick = Ui.pill(this, "选择节点", R.color.primary);
-        pick.setPadding(Ui.dp(this, 12), Ui.dp(this, 7), Ui.dp(this, 12), Ui.dp(this, 7));
+        // 标题行右上角放「选择节点」，和其它卡片的 header 结构一致
+        LinearLayout headRight = Ui.header(card, "测速节点", "FastNet · Ookla 节点");
+        TextView pick = Ui.pill(this, "选择", R.color.primary);
+        pick.setPadding(Ui.dp(this, 11), Ui.dp(this, 6), Ui.dp(this, 11), Ui.dp(this, 6));
         pick.setOnClickListener(v -> pickServer());
-        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pickLp.leftMargin = Ui.dp(this, 10);
-        nodeRow.addView(pick, pickLp);
-        card.addView(nodeRow);
+        headRight.addView(pick);
+        // header 自己不带左右内边距，这里补上
+        View headLine = (LinearLayout) card.getChildAt(card.getChildCount() - 1);
+        headLine.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+
+        tvNode = Ui.value(this, "自动选择");
+        tvNode.setGravity(Gravity.START);
+        LinearLayout nodeLine = Ui.row(this);
+        nodeLine.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 12));
+        nodeLine.addView(tvNode, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(nodeLine);
 
         card.addView(Ui.divider(this));
 
         // 三段进度条（只在测速时显示）
         bars = Ui.row(this);
-        bars.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 6));
+        bars.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 2));
         for (int i = 0; i < 3; i++) {
             LinearLayout holder = Ui.row(this);
             View bar = Ui.bar(this, 0f, R.color.primary);
@@ -127,7 +122,7 @@ public class SpeedActivity extends BaseActivity {
                     ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 5)));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.rightMargin = i < 2 ? Ui.dp(this, 4) : 0;
+            lp.rightMargin = i < 2 ? Ui.dp(this, 6) : 0;
             bars.addView(holder, lp);
         }
         bars.setVisibility(View.GONE);
@@ -135,7 +130,7 @@ public class SpeedActivity extends BaseActivity {
 
         // 三段状态字：和进度条一一对应，各自居中
         LinearLayout states = Ui.row(this);
-        states.setPadding(0, Ui.dp(this, 5), 0, 0);
+        states.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), 0);
         stateLabels = new TextView[3];
         for (int i = 0; i < 3; i++) {
             stateLabels[i] = Ui.text(this, "", 11, R.color.text_tertiary);
@@ -144,45 +139,69 @@ public class SpeedActivity extends BaseActivity {
         }
         card.addView(states);
 
-        // 三个数值：延迟 / 下行 / 上行，标签在上、数字在下，整列居中
+        // 三个数值：延迟 / 下行 / 上行
         LinearLayout vals = Ui.row(this);
-        vals.setPadding(0, Ui.dp(this, 10), 0, 0);
+        vals.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), 0);
         tvPing = metric(vals, "延迟");
-        tvDown = metric(vals, "下行 ↓");
-        tvUp = metric(vals, "上行 ↑");
+        tvDown = metric(vals, "下行");
+        tvUp = metric(vals, "上行");
         card.addView(vals);
 
         tvHint = Ui.text(this, "还没有测过", 12, R.color.text_tertiary);
-        tvHint.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 6));
+        tvHint.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), 0);
         card.addView(tvHint);
 
         btnStart = Ui.filled(this, "开始测速", R.color.primary, R.color.on_primary);
         btnStart.setGravity(Gravity.CENTER);
         btnStart.setPadding(0, Ui.dp(this, 13), 0, Ui.dp(this, 13));
         btnStart.setOnClickListener(v -> startTest());
-        card.addView(btnStart, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btnLp.leftMargin = Ui.dp(this, 16);
+        btnLp.rightMargin = Ui.dp(this, 16);
+        btnLp.topMargin = Ui.dp(this, 14);
+        card.addView(btnStart, btnLp);
         root.addView(card);
 
-        // 历史
-        Ui.Card hist = new Ui.Card(this);
-        hist.addView(Ui.label(this, "历史记录"));
-        histBox = Ui.column(this);
-        histBox.setPadding(0, Ui.dp(this, 6), 0, 0);
-        hist.addView(histBox);
-        root.addView(hist);
+        // ---------------- 历史卡（只有它滚动） ----------------
+        Ui.Card hist = Ui.card(this);
+        hist.setPadding(0, Ui.dp(this, 16), 0, 0);
+        LinearLayout histHead = Ui.header(hist, "历史记录", "最近 8 次，单位 Mbps");
+        histHead.setMinimumHeight(1);
+        View histHeadLine = (LinearLayout) hist.getChildAt(hist.getChildCount() - 1);
+        histHeadLine.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
 
-        sc.addView(root);
-        return sc;
+        ScrollView histScroll = new ScrollView(this);
+        histScroll.setClipToPadding(false);
+        histScroll.setFillViewport(false);
+        histBox = Ui.column(this);
+        histBox.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 12));
+        histScroll.addView(histBox);
+        hist.addView(histScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // 主卡按内容排布，历史卡吃掉剩余高度 —— 这样测速按钮永远在屏内，
+        // 只有历史列表会上下滚
+        root.addView(hist, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout page = Ui.column(this);
+        page.setBackgroundColor(Ui.color(this, R.color.app_bg));
+        page.addView(toolbar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        page.addView(root, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return page;
     }
 
     /** 一列数值：标签在上、数字在下，整列水平居中，返回数字本身 */
     private TextView metric(LinearLayout parent, String label) {
         LinearLayout col = Ui.column(this);
+        // 均分三块、整列居中：标签和数字都按列中线排，长短不同也只是在中线两侧
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.addView(Ui.text(this, label, 11, R.color.text_secondary));
+        TextView lab = Ui.text(this, label, 11, R.color.text_secondary);
+        lab.setGravity(Gravity.CENTER);
+        col.addView(lab);
         TextView num = Ui.num(this, "—", 24, R.color.text_primary);
-        // num() 默认没有对齐方式，数字长短不一时三列视觉上会错开
         num.setGravity(Gravity.CENTER);
         col.addView(num);
         parent.addView(col, weighted());
@@ -411,7 +430,7 @@ public class SpeedActivity extends BaseActivity {
         // 表头：没有它就只能靠数字大小猜哪列是下行
         LinearLayout head = Ui.row(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(0, 0, 0, Ui.dp(this, 4));
+        head.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 4));
         head.addView(Ui.text(this, "时间", 11, R.color.text_tertiary),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView hDown = Ui.text(this, "下行 ↓", 11, R.color.text_tertiary);
@@ -431,7 +450,7 @@ public class SpeedActivity extends BaseActivity {
             }
             LinearLayout line = Ui.row(this);
             line.setGravity(Gravity.CENTER_VERTICAL);
-            line.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+            line.setPadding(Ui.dp(this, 16), Ui.dp(this, 9), Ui.dp(this, 16), Ui.dp(this, 9));
             TextView time = Ui.text(this, android.text.format.DateFormat.format(
                     "MM-dd HH:mm", r.optLong("time", 0) * 1000L), 12, R.color.text_secondary);
             line.addView(time, new LinearLayout.LayoutParams(0,
@@ -447,6 +466,9 @@ public class SpeedActivity extends BaseActivity {
             tvUpRow.setGravity(Gravity.END);
             line.addView(tvUpRow, new LinearLayout.LayoutParams(Ui.dp(this, 74),
                     ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (i > 0) {
+                histBox.addView(Ui.divider(this));
+            }
             histBox.addView(line);
         }
     }
