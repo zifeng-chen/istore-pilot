@@ -75,7 +75,7 @@ public class LoginActivity extends BaseActivity {
         tilPwd.setError(null);
         busy(true);
 
-        Api.login(h, p, new Cb() {
+        Api.login(this, h, p, new Cb() {
             @Override
             public void onData(JSONObject body, boolean fromCache) {
                 if (!body.optBoolean("ok", false)) {

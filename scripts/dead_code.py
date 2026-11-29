@@ -39,6 +39,8 @@ SKIP_NAMES = {
     "onAnimationStart", "onValueSelected", "onNothingSelected", "performClick",
     "getFormattedValue", "getOnBackPressedDispatcher", "handleOnBackPressed",
     "setOnChartValueSelectedListener", "onDraw", "onMeasure", "onLayout",
+    # X509TrustManager 的三个回调：只由 JSSE 在握手时调用，代码里不会出现调用点
+    "checkClientTrusted", "checkServerTrusted", "getAcceptedIssuers",
     "do_GET", "do_POST", "do_PUT", "do_PATCH", "do_HEAD", "do_OPTIONS",
     "log_message", "run",
     # Swift

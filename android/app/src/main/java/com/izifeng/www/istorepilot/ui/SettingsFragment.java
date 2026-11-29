@@ -15,6 +15,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.izifeng.www.istorepilot.R;
+import com.izifeng.www.istorepilot.core.Tls;
 import com.izifeng.www.istorepilot.api.Api;
 import com.izifeng.www.istorepilot.api.Cb;
 import com.izifeng.www.istorepilot.core.Session;
@@ -44,6 +45,57 @@ public class SettingsFragment extends BaseFragment {
     private TextView tvHeroUptime;
 
     private TextView tvWanState;
+    private TextView tvTls;
+
+    private void toast(String msg) {
+        Toast.makeText(ctx(), msg, Toast.LENGTH_SHORT).show();
+    }
+
+
+    /**
+     * 加密连接开关。
+     *
+     * 打开时先让路由器起 HTTPS 端口并回传证书指纹，再把指纹存到本地 ——
+     * 之后所有请求走 https，并用这个指纹校验服务端，别人冒充不了。
+     * 关闭只是清掉本地标记，路由器的 HTTP 端口一直在，随时能退回来。
+     */
+    private void toggleTls() {
+        final boolean turnOn = !Tls.enabled(ctx());
+        JSONObject body = new JSONObject();
+        try {
+            body.put("enabled", turnOn);
+        } catch (org.json.JSONException e) {
+            toast("参数不合法");
+            return;
+        }
+        Api.post(ctx(), "/api/v1/tls", body, new Cb() {
+            @Override
+            public void onData(JSONObject d, boolean cached) {
+                JSONObject info = d.optJSONObject("tls_info");
+                if (turnOn && info != null) {
+                    String fp = info.optString("fingerprint", "");
+                    int port = info.optInt("port", 8444);
+                    if (fp == null || fp.isEmpty()) {
+                        toast("路由器没能生成证书，仍用明文连接");
+                        return;
+                    }
+                    Tls.save(ctx(), fp, port > 0 ? port : 8444);
+                    toast("已切换到加密连接");
+                } else {
+                    Tls.off(ctx());
+                    toast("已切回明文连接");
+                }
+                if (tvTls != null) {
+                    tvTls.setText(Tls.enabled(ctx()) ? "已开启" : "已关闭");
+                }
+            }
+
+            @Override
+            public void onError(String msg) {
+                toast("切换失败：" + msg);
+            }
+        });
+    }
     private TextView tvWanV4;
     private TextView tvWanV6;
     private TextView tvLanV4;
@@ -171,6 +223,10 @@ public class SettingsFragment extends BaseFragment {
         tvLanV4 = Ui.settingRow(c, net, com.izifeng.www.istorepilot.widget.Glyph.LAN_GATEWAY,
                 "内网网关", "设备默认走这个地址", "—", false, false,
                 () -> showAddress("内网网关", rawLan));
+        tvTls = Ui.settingRow(c, net, com.izifeng.www.istorepilot.widget.Glyph.LOCK,
+                "加密连接", "走 HTTPS，App 会记住这台路由器的证书",
+                Tls.enabled(c) ? "已开启" : "已关闭", false, false, this::toggleTls);
+
         TextView netNote = Ui.text(c,
                 "外网访问走 IPv6，DNS 里配好 AAAA 记录就能用域名连回来。",
                 11.5f, R.color.text_secondary);
@@ -429,7 +485,7 @@ public class SettingsFragment extends BaseFragment {
         renderHeroMeta();
 
         final long started = System.currentTimeMillis();
-        Api.ping(Session.base(ctx()), new Cb() {
+        Api.ping(ctx(), Session.base(ctx()), new Cb() {
             @Override
             public void onData(JSONObject body, boolean fromCache) {
                 if (!isAdded()) {

@@ -18,6 +18,8 @@ import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
+import com.izifeng.www.istorepilot.core.Tls;
+
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
@@ -100,7 +102,10 @@ public final class Api {
     private static void call(Context c, String method, String path, JSONObject body,
                              boolean useCache, Cb cb, int readTimeoutMs) {
         final Context app = c.getApplicationContext();
-        final String base = Session.base(app);
+        // 开了加密就走 https 端口；关着就和以前完全一样
+        final String base = Tls.enabled(app)
+                ? Tls.encryptBase(app, Session.base(app))
+                : Session.base(app);
         final String token = Session.token(app);
 
         // 第一步：立刻把本地快照吐出来，界面马上有内容
@@ -114,7 +119,7 @@ public final class Api {
         // 第二步：后台拿真实数据
         POOL.execute(() -> {
             try {
-                JSONObject result = exec(base, token, method, path, body, readTimeoutMs);
+                JSONObject result = exec(app, base, token, method, path, body, readTimeoutMs);
                 if (useCache) {
                     Snap.put(app, path, result);
                 }
@@ -142,12 +147,13 @@ public final class Api {
     /**
      * 登录。成功返回的 JSON 里有 token / expires_at，由调用方写入 Session。
      */
-    public static void login(String base, String password, Cb cb) {
+    public static void login(Context c, String base, String password, Cb cb) {
+        final Context app = c.getApplicationContext();
         POOL.execute(() -> {
             try {
                 JSONObject body = new JSONObject();
                 body.put("password", password);
-                JSONObject result = exec(Session.normalize(base), "", "POST", "/api/v1/login", body);
+                JSONObject result = exec(app, Session.normalize(base), "", "POST", "/api/v1/login", body);
                 UI.post(() -> cb.onData(result, false));
             } catch (ApiError e) {
                 UI.post(() -> cb.onError(e.getMessage()));
@@ -158,10 +164,11 @@ public final class Api {
     }
 
     /** 探活：不需要令牌，用来判断「地址是否通」 */
-    public static void ping(String base, Cb cb) {
+    public static void ping(Context c, String base, Cb cb) {
+        final Context app = c.getApplicationContext();
         POOL.execute(() -> {
             try {
-                JSONObject result = exec(Session.normalize(base), "", "GET", "/api/v1/ping", null);
+                JSONObject result = exec(app, Session.normalize(base), "", "GET", "/api/v1/ping", null);
                 UI.post(() -> cb.onData(result, false));
             } catch (ApiError e) {
                 UI.post(() -> cb.onError(e.getMessage()));
@@ -201,7 +208,10 @@ public final class Api {
     /** 带进度的指定端点上传 */
     public static void uploadTo(Context c, String path, android.net.Uri uri, Cb cb, Prog prog) {
         final Context app = c.getApplicationContext();
-        final String base = Session.base(app);
+        // 开了加密就走 https 端口；关着就和以前完全一样
+        final String base = Tls.enabled(app)
+                ? Tls.encryptBase(app, Session.base(app))
+                : Session.base(app);
         final String token = Session.token(app);
 
         POOL.execute(() -> {
@@ -214,6 +224,14 @@ public final class Api {
                 }
                 URL url = new URL(base + path);
                 conn = (HttpURLConnection) url.openConnection();
+            if (conn instanceof javax.net.ssl.HttpsURLConnection) {
+                // 自签证书 + 指纹锁定：只认记住的那一张
+                try {
+                    Tls.apply(c, (javax.net.ssl.HttpsURLConnection) conn);
+                } catch (Exception e) {
+                    throw new ApiError(0, "证书校验失败：" + e.getMessage());
+                }
+            }
                 conn.setRequestMethod("POST");
                 conn.setConnectTimeout(8000);
                 conn.setReadTimeout(300000);
@@ -303,15 +321,28 @@ public final class Api {
 
     private static JSONObject exec(String base, String token, String method,
                                    String path, JSONObject body) throws ApiError {
-        return exec(base, token, method, path, body, 15000);
+        return exec(null, base, token, method, path, body, 15000);
     }
 
-    private static JSONObject exec(String base, String token, String method,
+    private static JSONObject exec(Context c, String base, String token, String method,
+                                   String path, JSONObject body) throws ApiError {
+        return exec(c, base, token, method, path, body, 15000);
+    }
+
+    private static JSONObject exec(Context c, String base, String token, String method,
                                    String path, JSONObject body, int readTimeoutMs) throws ApiError {
         HttpURLConnection conn = null;
         try {
             URL url = new URL(base + path);
             conn = (HttpURLConnection) url.openConnection();
+            if (conn instanceof javax.net.ssl.HttpsURLConnection) {
+                // 自签证书 + 指纹锁定：只认记住的那一张
+                try {
+                    Tls.apply(c, (javax.net.ssl.HttpsURLConnection) conn);
+                } catch (Exception e) {
+                    throw new ApiError(0, "证书校验失败：" + e.getMessage());
+                }
+            }
             conn.setRequestMethod(method);
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(readTimeoutMs);
