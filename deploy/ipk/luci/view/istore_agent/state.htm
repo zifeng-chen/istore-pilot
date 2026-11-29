@@ -195,17 +195,26 @@ table.sort(apks, function(a, b) return a.mtime > b.mtime end)
 .ia-bad { color:#e0453a; } .ia-bad .ia-dot { background:#e0453a; }
 .ia-warn { color:#d98200; } .ia-warn .ia-dot { background:#d98200; }
 .ia-hint { font-size:12px; opacity:.65; line-height:1.7; }
-.ia-card { border:1px solid rgba(127,127,127,.22); border-radius:10px; margin-bottom:12px; overflow:hidden; }
-.ia-card-h { padding:10px 14px; font-weight:600; font-size:13px; background:rgba(127,127,127,.07); }
-.ia-card-b { padding:6px 14px 12px; }
-.ia-kv { display:flex; gap:12px; padding:6px 0; font-size:13px; border-bottom:1px solid rgba(127,127,127,.12); }
-.ia-kv:last-of-type { border-bottom:0; }
-.ia-kv .k { opacity:.6; min-width:78px; }
+.ia-card { border:1px solid rgba(127,127,127,.22); border-radius:12px; margin-bottom:14px; overflow:hidden; }
+.ia-card-h { padding:11px 16px; font-weight:600; font-size:13px; background:rgba(127,127,127,.07);
+	border-bottom:1px solid rgba(127,127,127,.12); }
+.ia-tls { display:flex; gap:20px; padding:16px; align-items:flex-start; flex-wrap:wrap; }
+.ia-tls-l { flex:0 0 190px; min-width:170px; }
+.ia-tls-r { flex:1 1 320px; min-width:260px; border-left:1px solid rgba(127,127,127,.12); padding-left:20px; }
+@media (max-width:640px) {
+	.ia-tls-r { border-left:0; padding-left:0; border-top:1px solid rgba(127,127,127,.12); padding-top:12px; }
+}
+.ia-tls-state { display:flex; align-items:center; gap:7px; font-size:16px; font-weight:600; }
+.ia-tls-state.on { color:#1a9c62; }
+.ia-tls-state.off { color:#c08a1e; }
+.ia-tls-state .ia-dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
+.ia-tls-meta { font-size:12px; opacity:.62; margin:6px 0 2px; }
+.ia-tls-kind { font-size:12px; opacity:.62; margin-bottom:12px; }
+.ia-kv { display:flex; gap:10px; padding:5px 0; font-size:12.5px; }
+.ia-kv .k { opacity:.55; min-width:64px; flex:0 0 auto; }
 .ia-kv .v { flex:1; word-break:break-all; }
-.ia-kv .mono { font-family:monospace; font-size:12px; }
-.ia-tls-acts { display:flex; gap:8px; margin:10px 0 8px; }
-.ia-note { font-size:12px; opacity:.6; line-height:1.7; }
-.ia-tls-adv { margin-top:10px; border-top:1px solid rgba(127,127,127,.12); padding-top:8px; }
+.ia-kv .mono { font-family:monospace; font-size:11.5px; }
+.ia-tls-adv { margin-top:10px; border-top:1px solid rgba(127,127,127,.12); padding-top:9px; }
 .ia-tls-adv summary { font-size:12px; cursor:pointer; opacity:.75; }
 .ia-tls-form { margin-top:10px; }
 .ia-fl { display:block; margin-bottom:10px; }
@@ -277,63 +286,54 @@ body.dark .ia-dlg, [data-darkmode="true"] .ia-dlg { background:#1b1d21; color:#e
 
 <div class="ia-card">
 	<div class="ia-card-h">加密连接</div>
-	<div class="ia-card-b">
-		<div class="ia-kv">
-			<span class="k">状态</span>
-			<span class="v <%= tls.enabled and "ia-ok" or "ia-warn" %>">
-				<%= tls.enabled and ("已开启 · 端口 " .. tostring(tls.port or 8444)) or "未开启（当前为明文 HTTP）" %>
-			</span>
-		</div>
-		<div class="ia-kv">
-			<span class="k">证书来源</span>
-			<span class="v"><%= (tls.mode == "custom") and "自有域名证书" or "路由器自动签发" %></span>
-		</div>
-		<% if tls.subject and tls.subject ~= "" then %>
-		<div class="ia-kv"><span class="k">证书主体</span><span class="v"><%= tls.subject %></span></div>
-		<% end %>
-		<% if tls.expire and tls.expire ~= "" then %>
-		<div class="ia-kv"><span class="k">到期时间</span><span class="v"><%= tls.expire %></span></div>
-		<% end %>
-		<% if tls.fp and tls.fp ~= "" then %>
-		<div class="ia-kv"><span class="k">SHA-256</span><span class="v mono"><%= tls.fp %></span></div>
-		<% end %>
-		<div class="ia-tls-acts">
+	<div class="ia-tls">
+		<div class="ia-tls-l">
+			<div class="ia-tls-state <%= tls.enabled and "on" or "off" %>">
+				<span class="ia-dot"></span><%= tls.enabled and "已开启" or "未开启" %>
+			</div>
+			<div class="ia-tls-meta">
+				<%= tls.enabled and ("端口 " .. tostring(tls.port or 8444)) or "当前为明文 HTTP" %>
+			</div>
+			<div class="ia-tls-kind"><%= (tls.mode == "custom") and "自有域名证书" or "路由器自动签发" %></div>
 			<% if tls.enabled then %>
 				<a class="ia-btn ghost" href="<%= tls_url %>?m=off">关闭加密</a>
 			<% else %>
 				<a class="ia-btn" href="<%= tls_url %>?m=on&t=auto">一键开启</a>
 			<% end %>
 		</div>
-		<div class="ia-note">
-			一键开启由路由器自己签发证书，App 首次连接会记住指纹。<br />
-			有域名和证书的话用下面的「用自己的证书」，客户端走系统信任链，不用记指纹。
-		</div>
-
-		<details class="ia-tls-adv">
-			<summary>用自己的证书（域名 + Let's Encrypt）</summary>
-			<form method="post" action="<%= tls_url %>" class="ia-tls-form">
-				<label class="ia-fl">
-					<span>域名（证书里包含的名字）</span>
-					<input type="text" name="domain" placeholder="router.example.com"
-						value="<%= tls.domain or "" %>" />
-				</label>
-				<label class="ia-fl">
-					<span>证书（PEM，fullchain 也行）</span>
-					<textarea name="cert" rows="6" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-				</label>
-				<label class="ia-fl">
-					<span>私钥（PEM，不能带密码）</span>
-					<textarea name="key" rows="6" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
-				</label>
-				<div class="ia-tls-acts">
+		<div class="ia-tls-r">
+			<% if tls.subject and tls.subject ~= "" then %>
+			<div class="ia-kv"><span class="k">证书主体</span><span class="v"><%= tls.subject %></span></div>
+			<% end %>
+			<% if tls.expire and tls.expire ~= "" then %>
+			<div class="ia-kv"><span class="k">到期时间</span><span class="v"><%= tls.expire %></span></div>
+			<% end %>
+			<% if tls.fp and tls.fp ~= "" then %>
+			<div class="ia-kv"><span class="k">SHA-256</span><span class="v mono"><%= tls.fp %></span></div>
+			<% end %>
+			<details class="ia-tls-adv">
+				<summary>用自己的证书（域名 + Let's Encrypt）</summary>
+				<form method="post" action="<%= tls_url %>" class="ia-tls-form">
+					<label class="ia-fl">
+						<span>域名（证书里包含的名字）</span>
+						<input type="text" name="domain" placeholder="router.example.com"
+							value="<%= tls.domain or "" %>" />
+					</label>
+					<label class="ia-fl">
+						<span>证书（PEM，fullchain 也行）</span>
+						<textarea name="cert" rows="6" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+					</label>
+					<label class="ia-fl">
+						<span>私钥（PEM，不能带密码）</span>
+						<textarea name="key" rows="6" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+					</label>
 					<button type="submit" class="ia-btn">上传并启用</button>
-				</div>
-				<div class="ia-note">
-					上传前会校验：PEM 格式、私钥无密码、两者成对。任何一项不过都会拒绝并保留旧证书。<br />
-					启用后用 https://域名:8444 访问，记得把 8444 映射到公网（或配 DDNS）。
-				</div>
-			</form>
-		</details>
+					<div class="ia-note">
+						校验 PEM 格式、私钥无密码、两者成对；任何一项不过都会拒绝并保留旧证书。
+					</div>
+				</form>
+			</details>
+		</div>
 	</div>
 </div>
 
