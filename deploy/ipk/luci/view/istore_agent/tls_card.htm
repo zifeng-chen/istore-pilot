@@ -14,7 +14,8 @@ local base    = luci.dispatcher.build_url("admin/services/istore_agent")
 %>
 
 <style>
-.tls-wrap { padding:12px 0 10px; }
+/* argon 主题里 .cbi-value 是 .5rem 内边距，这里对齐同一档，让卡片和上面的说明文字左右对齐 */
+.tls-wrap { padding:8px 10px 12px; }
 .tls-opts { display:flex; gap:14px; flex-wrap:wrap; margin:0; }
 .tls-opt { flex:1 1 260px; border:1px solid rgba(127,127,127,.22); border-radius:10px;
 	padding:14px 16px; display:flex; flex-direction:column; }
