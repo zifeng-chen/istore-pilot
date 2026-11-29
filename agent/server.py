@@ -27,8 +27,6 @@ VERSION = "0.4.5"
 # 应用商店审核要用：审核员没有路由器，云端跑一份只读快照给他点。
 # --record 在真机上录，--demo 在云端回放；两条都不影响正常模式（默认全关）。
 _DEMO: demo_mod.Store | None = None
-_TLS_BACKEND = ""      # 启动时由 _tls_prepare() 填：openssl / px5g / existing / ""
-
 _REPLAY = False
 _RECORD = False
 _DEMO_PWD = ""
@@ -430,10 +428,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "service": "istore-agent", "version": VERSION,
                         "ts": int(time.time()),
                         # 链路是否加密，客户端据此可以提示「当前明文，建议启用 HTTPS」
+                        # 这个连接本身是否加密（HTTPS 端口上为 True）
                         "tls": hasattr(self.request, "getpeercert"),
-                        # 空串 = 这台机器既没有 openssl 也没有 px5g，只能明文
-                        "tls_backend": _TLS_BACKEND,
-                        "cert_fp": tlscert.fingerprint() if _TLS_BACKEND else ""})
+                        # 加密通道是否可用：enabled/port/backend/fingerprint
+                        "tls_info": _tls_status()})
             return
 
         if path.startswith("/api/"):
@@ -515,7 +513,20 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
 
         try:
-            if path == "/api/v1/speedtest/start":
+            if path == "/api/v1/tls":
+                conf = load_cfg()
+                c = conf.get("tls", {}) or {}
+                c["enabled"] = bool(body.get("enabled"))
+                c.setdefault("port", 8444)
+                conf["tls"] = c
+                save_cfg(conf)
+                if c["enabled"]:
+                    st = _tls_start(_TLS["host"] or "0.0.0.0")
+                else:
+                    _tls_stop()
+                    st = _tls_status()
+                self._json(dict(st, ok=True))
+            elif path == "/api/v1/speedtest/start":
                 self._json(speedtest.start(str(body.get("serverId", ""))))
             elif path == "/api/v1/speedtest/install":
                 self._json(speedtest.install())
@@ -879,6 +890,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(speedtest.status())
             elif path == "/api/v1/speedtest/servers":
                 self._json(speedtest.servers())
+            elif path == "/api/v1/tls":
+                self._json(_tls_status())
             elif path == "/api/v1/_access":
                 n = int(query.get("n", ["30"])[0]) if query else 30
                 try:
@@ -1097,20 +1110,59 @@ def _watch_bind(httpd, host: str) -> None:
         return
 
 
-def _tls_prepare() -> str:
-    """准备 TLS：返回生成方式（openssl / px5g / existing / ""=不可用）。
+_TLS = {"srv": None, "thread": None, "backend": "", "port": 8444, "host": "0.0.0.0"}
 
-    用户不需要准备证书 —— 配了 `tls.enabled` 就让 agent 自己签一张。
-    没有 openssl 时退到 px5g（uhttpd 自带），两个都没有就返回空，
-    调用方保持 HTTP 并在 /ping 里标出「明文」。
+
+def _tls_status() -> dict:
+    """当前加密状态，给 App 的开关用。"""
+    return {
+        "enabled": _TLS["srv"] is not None,
+        "port": _TLS["port"],
+        "backend": _TLS["backend"],
+        "fingerprint": tlscert.fingerprint() if _TLS["backend"] else "",
+    }
+
+
+def _tls_stop() -> None:
+    srv = _TLS["srv"]
+    if srv is None:
+        return
+    try:
+        srv.shutdown()
+        srv.server_close()
+    except Exception:
+        pass
+    _TLS["srv"] = None
+    _TLS["thread"] = None
+
+
+def _tls_start(host: str) -> dict:
+    """另开一个 HTTPS 端口，HTTP 那个不动。
+
+    为什么不直接给 8443 套 TLS：老客户端还在用 http，单端口没法同时兼顾。
+    双端口的好处是「开关」是真的开关 —— 打开只影响选择加密的人，
+    关掉就回到原样，任何一端都不会因为别人改了设置而连不上。
     """
-    c = cfg("tls", {}) or {}
-    if not c.get("enabled"):
-        return ""
-    if c.get("cert") and c.get("key"):
-        # 用户自己放了证书：只用它，不覆盖
-        return "existing" if (os.path.exists(c["cert"]) and os.path.exists(c["key"])) else ""
-    return tlscert.ensure()
+    import ssl
+
+    backend = tlscert.ensure()
+    if not backend:
+        return _tls_status()
+    port = int(cfg("tls", {}).get("port", 8444))
+    try:
+        srv = ThreadingHTTPServer((host, port), Handler)
+    except OSError as exc:
+        print(f"[istore-agent] HTTPS 端口 {port} 起不来：{exc}", flush=True)
+        return _tls_status()
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(tlscert.CERT, tlscert.KEY)
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+    srv.daemon_threads = True  # noqa ThreadingHTTPServer 的开关
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    _TLS.update(srv=srv, thread=th, backend=backend, port=port, host=host)
+    print(f"[istore-agent] HTTPS 已开启 :{port}（证书来自 {backend}）", flush=True)
+    return _tls_status()
 
 
 def serve(record: bool = False, demo: bool = False, demo_dir: str = "") -> None:
@@ -1152,11 +1204,6 @@ def serve(record: bool = False, demo: bool = False, demo_dir: str = "") -> None:
         except Exception:
             pass
 
-    global _TLS_BACKEND
-    _TLS_BACKEND = _tls_prepare()
-    _tls_backend = _TLS_BACKEND
-    if _tls_backend:
-        print(f"[istore-agent] TLS 已启用（证书来自 {_tls_backend}）", flush=True)
 
     # 主循环：正常只跑一圈；只有当绑定地址失效（改了 LAN）时才会重绑。
     # 首圈等 10 秒：开机/重启时网卡可能还没配好地址。
@@ -1166,15 +1213,9 @@ def serve(record: bool = False, demo: bool = False, demo_dir: str = "") -> None:
         first = False
         httpd = ThreadingHTTPServer((host, port), Handler)
         httpd.daemon_threads = True  # noqa ThreadingHTTPServer 的开关
-        if _tls_backend:
-            # 可选 TLS：默认关闭 —— 三端现在都用 http，贸然打开会让客户端连不上。
-            # 开启方式见 docs/HARDENING.md
-            import ssl
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            cert = cfg("tls", {}).get("cert") or tlscert.CERT
-            key = cfg("tls", {}).get("key") or tlscert.KEY
-            ctx.load_cert_chain(cert, key)
-            httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+        # HTTP 永远在（老客户端靠它）；HTTPS 由开关决定，独立端口，互不影响
+        if cfg("tls", {}).get("enabled") and _TLS["srv"] is None:
+            _tls_start(host)
         print(f"[istore-agent] listening on {host}:{port}", flush=True)
         threading.Thread(target=_watch_bind, args=(httpd, host), daemon=True).start()
         try:
