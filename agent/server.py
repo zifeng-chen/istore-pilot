@@ -912,6 +912,19 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(speedtest.status())
             elif path == "/api/v1/speedtest/servers":
                 self._json(speedtest.servers())
+            elif path == "/api/v1/tls/cert":
+                # 把证书原文给客户端：鸿蒙的 http 模块只能靠 caPath 指定信任的
+                # 证书文件，不像 Android / iOS 能在代码里比对指纹
+                cert = tlscert.CERT if (cfg("tls", {}) or {}).get("mode") != "custom" \
+                    else tlscert.CERT_C
+                pem = ""
+                try:
+                    with open(cert, "r", encoding="ascii") as fh:
+                        pem = fh.read()
+                except OSError:
+                    pass
+                self._json({"ok": bool(pem), "pem": pem,
+                            "fingerprint": tlscert.fingerprint()})
             elif path == "/api/v1/tls":
                 self._json(_tls_status())
             elif path == "/api/v1/_access":
