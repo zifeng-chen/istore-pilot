@@ -12,7 +12,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import (adblock, appfilter, apps, auth, cfgbak, clash, demo as demo_mod,
+from . import (adblock, appfilter, apps, auth, cfgbak, clash, demo as demo_mod, tlscert,
                devices, hardware, lanedit, luci, mask, netapply, netcfg, power,
                proxy, speedtest, subscriptions, sysinfo, system)
 from .config import get as cfg, load as load_cfg, save as save_cfg
@@ -27,6 +27,8 @@ VERSION = "0.4.5"
 # 应用商店审核要用：审核员没有路由器，云端跑一份只读快照给他点。
 # --record 在真机上录，--demo 在云端回放；两条都不影响正常模式（默认全关）。
 _DEMO: demo_mod.Store | None = None
+_TLS_BACKEND = ""      # 启动时由 _tls_prepare() 填：openssl / px5g / existing / ""
+
 _REPLAY = False
 _RECORD = False
 _DEMO_PWD = ""
@@ -428,8 +430,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "service": "istore-agent", "version": VERSION,
                         "ts": int(time.time()),
                         # 链路是否加密，客户端据此可以提示「当前明文，建议启用 HTTPS」
-                        "tls": self.request.getpeercert() is not None
-                               if hasattr(self.request, "getpeercert") else False})
+                        "tls": hasattr(self.request, "getpeercert"),
+                        # 空串 = 这台机器既没有 openssl 也没有 px5g，只能明文
+                        "tls_backend": _TLS_BACKEND,
+                        "cert_fp": tlscert.fingerprint() if _TLS_BACKEND else ""})
             return
 
         if path.startswith("/api/"):
@@ -1093,17 +1097,20 @@ def _watch_bind(httpd, host: str) -> None:
         return
 
 
-def _tls_enabled() -> bool:
-    """配置里有 tls.enabled 且证书密钥真实存在才算开启。
+def _tls_prepare() -> str:
+    """准备 TLS：返回生成方式（openssl / px5g / existing / ""=不可用）。
 
-    默认关闭：三端当前都用 http，贸然打开会让所有客户端连不上。
-    开启方式见 docs/HARDENING.md。
+    用户不需要准备证书 —— 配了 `tls.enabled` 就让 agent 自己签一张。
+    没有 openssl 时退到 px5g（uhttpd 自带），两个都没有就返回空，
+    调用方保持 HTTP 并在 /ping 里标出「明文」。
     """
     c = cfg("tls", {}) or {}
     if not c.get("enabled"):
-        return False
-    cert, key = c.get("cert"), c.get("key")
-    return bool(cert and key and os.path.exists(cert) and os.path.exists(key))
+        return ""
+    if c.get("cert") and c.get("key"):
+        # 用户自己放了证书：只用它，不覆盖
+        return "existing" if (os.path.exists(c["cert"]) and os.path.exists(c["key"])) else ""
+    return tlscert.ensure()
 
 
 def serve(record: bool = False, demo: bool = False, demo_dir: str = "") -> None:
@@ -1145,6 +1152,12 @@ def serve(record: bool = False, demo: bool = False, demo_dir: str = "") -> None:
         except Exception:
             pass
 
+    global _TLS_BACKEND
+    _TLS_BACKEND = _tls_prepare()
+    _tls_backend = _TLS_BACKEND
+    if _tls_backend:
+        print(f"[istore-agent] TLS 已启用（证书来自 {_tls_backend}）", flush=True)
+
     # 主循环：正常只跑一圈；只有当绑定地址失效（改了 LAN）时才会重绑。
     # 首圈等 10 秒：开机/重启时网卡可能还没配好地址。
     first = True
@@ -1153,12 +1166,14 @@ def serve(record: bool = False, demo: bool = False, demo_dir: str = "") -> None:
         first = False
         httpd = ThreadingHTTPServer((host, port), Handler)
         httpd.daemon_threads = True  # noqa ThreadingHTTPServer 的开关
-        if _tls_enabled():
-            # 可选 TLS：配了证书就上 HTTPS。默认关闭 —— 三端现在都用 http，
-            # 贸然打开会让所有客户端连不上。开启方式见 docs/HARDENING.md
+        if _tls_backend:
+            # 可选 TLS：默认关闭 —— 三端现在都用 http，贸然打开会让客户端连不上。
+            # 开启方式见 docs/HARDENING.md
             import ssl
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            ctx.load_cert_chain(cfg("tls", {}).get("cert"), cfg("tls", {}).get("key"))
+            cert = cfg("tls", {}).get("cert") or tlscert.CERT
+            key = cfg("tls", {}).get("key") or tlscert.KEY
+            ctx.load_cert_chain(cert, key)
             httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
         print(f"[istore-agent] listening on {host}:{port}", flush=True)
         threading.Thread(target=_watch_bind, args=(httpd, host), daemon=True).start()

@@ -5,9 +5,26 @@
 Agent 默认走 HTTP:8443。令牌与登录口令在链路上是明文，**同网段抓包即可复用令牌**
 （有效期 7 天）。内网自用可以接受；一旦通过公网/反代暴露，必须加密。
 
-### 开启方式
+### 开启方式（不用自己准备任何东西）
 
-1. 准备证书（自签也行，路由器上生成）：
+配一句就行，agent 会自己签证书：
+
+```json
+{ "tls": { "enabled": true } }
+```
+
+首次启动时按这个顺序找工具生成（都不需要用户操作）：
+
+| 顺序 | 工具 | 覆盖率 | 备注 |
+|---|---|---|---|
+| 1 | `openssl` | iStoreOS 自带 | 能写 SAN（IP 地址），最完整 |
+| 2 | `px5g` | 跟着 uhttpd 装，能跑 LuCI 就有 | 只能写 CN，没有 SAN |
+| 3 | 都没有 | 极少 | **退回 HTTP**，`/ping` 里 `tls_backend` 为空串，明确告知是明文 |
+
+证书存 `/etc/istore-agent/tls/{cert,key}.pem`，有效期 10 年，SAN 覆盖本机全部 IPv4。
+`/api/v1/ping` 返回 `tls_backend` 与 `cert_fp`（SHA-256 指纹），App 用它做 pinning 提示。
+
+### 手动准备证书（可选，想用自己的证书时）
 
 ```sh
 mkdir -p /etc/istore-agent/tls
