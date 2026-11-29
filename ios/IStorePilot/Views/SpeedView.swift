@@ -85,7 +85,7 @@ struct SpeedView: View {
                 await loadHistory()
                 await loadServers()
                 while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    try? await Task.sleep(nanoseconds: Api.pollDelay(base: 1_000_000_000))
                     if running {
                         elapsed += 1
                     }

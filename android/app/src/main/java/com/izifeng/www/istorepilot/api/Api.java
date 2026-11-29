@@ -38,6 +38,31 @@ public final class Api {
 
     private static volatile Runnable authFailHandler;
 
+    /**
+     * 轮询退避：按接口记连续失败次数。
+     *
+     * 弱网时三端同时按固定间隔重试，会把一次抖动放大成持续拥塞；
+     * 这里失败一次就把间隔翻倍（上限 60 秒），成功立刻复位。
+     * 调用方只需要把 postDelayed 的间隔换成 pollDelay(path, 基准值)。
+     */
+    private static final java.util.Map<String, Integer> FAILS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 请求成功时清掉失败计数；失败时 +1。key 去掉查询串 */
+    private static String key(String path) {
+        int q = path.indexOf('?');
+        return q < 0 ? path : path.substring(0, q);
+    }
+
+    public static long pollDelay(String path, long baseMs) {
+        Integer n = FAILS.get(key(path));
+        if (n == null || n <= 0) {
+            return baseMs;
+        }
+        long d = baseMs << Math.min(n, 5);
+        return Math.min(d, 60000L);
+    }
+
     private Api() {
     }
 
@@ -93,6 +118,7 @@ public final class Api {
                 if (useCache) {
                     Snap.put(app, path, result);
                 }
+                FAILS.remove(key(path));
                 UI.post(() -> cb.onData(result, false));
             } catch (ApiError e) {
                 if (e.code == 401) {
@@ -104,8 +130,10 @@ public final class Api {
                         }
                     });
                 }
+                FAILS.merge(key(path), 1, Integer::sum);
                 UI.post(() -> cb.onError(e.getMessage()));
             } catch (Exception e) {
+                FAILS.merge(key(path), 1, Integer::sum);
                 UI.post(() -> cb.onError(friendly(e)));
             }
         });
@@ -225,6 +253,7 @@ public final class Api {
                     throw new ApiError(code, extractError(text, code));
                 }
                 JSONObject result = text.isEmpty() ? new JSONObject() : new JSONObject(text);
+                FAILS.remove(key(path));
                 UI.post(() -> cb.onData(result, false));
             } catch (ApiError e) {
                 UI.post(() -> cb.onError(e.getMessage()));

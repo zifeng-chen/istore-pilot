@@ -44,7 +44,7 @@ public class AppsActivity extends BaseActivity {
         @Override
         public void run() {
             load(true);
-            ticker.postDelayed(this, TICK_MS);
+            ticker.postDelayed(this, Api.pollDelay("/api/v1/apps", TICK_MS));
         }
     };
 
@@ -115,7 +115,7 @@ public class AppsActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         ticker.removeCallbacks(tick);
-        ticker.postDelayed(tick, TICK_MS);
+        ticker.postDelayed(tick, Api.pollDelay("/api/v1/apps", TICK_MS));
     }
 
     @Override

@@ -1,4 +1,6 @@
 import Foundation
+
+
 import Network
 
 struct ApiError: LocalizedError {
@@ -78,6 +80,32 @@ enum Api {
 
     // MARK: - 底层
 
+    // MARK: - 轮询退避
+
+    /// 按路径记连续失败次数。失败一次间隔翻倍（最多 60 秒），成功立刻清零。
+    /// 弱网时多个页面同时重试会把一次抖动放大成持续拥塞，让路比硬冲更快恢复。
+    private static var fails: [String: Int] = [:]
+    private static let failLock = NSLock()
+
+    private static func note(_ path: String, ok: Bool) {
+        let key = path.split(separator: "?").first.map(String.init) ?? path
+        failLock.lock()
+        defer { failLock.unlock() }
+        if ok {
+            fails.removeValue(forKey: key)
+        } else {
+            fails[key] = min((fails[key] ?? 0) + 1, 5)
+        }
+    }
+
+    /// 取当前最坏的一条的退避时长（纳秒），供各页面的轮询循环直接使用
+    static func pollDelay(base: UInt64) -> UInt64 {
+        failLock.lock()
+        let worst = fails.values.max() ?? 0
+        failLock.unlock()
+        return min(base << UInt64(worst), 60_000_000_000)
+    }
+
     private static func exec(base: String, token: String, method: String,
                              path: String, body: J?, timeout: TimeInterval) async throws -> J {
         guard let url = URL(string: base + path) else {
@@ -98,8 +126,10 @@ enum Api {
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
             let j = try decode(data, resp as? HTTPURLResponse)
+            note(path, ok: true)
             return j
         } catch let e as ApiError {
+            note(path, ok: false)
             if e.code == 401 {
                 Session.logout()
                 SnapCache.shared.clear()
@@ -107,6 +137,7 @@ enum Api {
             }
             throw e
         } catch let e as URLError {
+            note(path, ok: false)
             throw ApiError(code: 0, message: friendly(e))
         }
     }

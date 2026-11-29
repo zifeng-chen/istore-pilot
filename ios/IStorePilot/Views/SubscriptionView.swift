@@ -221,7 +221,7 @@ struct SubscriptionView: View {
         poll?.cancel()
         poll = Task {
             for _ in 0..<60 {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                try? await Task.sleep(nanoseconds: Api.pollDelay(base: 2_000_000_000))
                 if Task.isCancelled { return }
                 await loadLog()
                 if log?.bool("running") != true { return }

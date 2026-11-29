@@ -560,7 +560,7 @@ struct SecurityView: View {
             let body: J = ["confirm": "install"]
             _ = try? await Api.post("/api/v1/adblock/install", body)
             for _ in 0..<90 {
-                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                try? await Task.sleep(nanoseconds: Api.pollDelay(base: 1_200_000_000))
                 guard let s = try? await Api.get("/api/v1/adblock/install") else { continue }
                 let done = s.bool("done")
                 let ok = s.bool("ok")

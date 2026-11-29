@@ -252,7 +252,7 @@ public class SpeedActivity extends BaseActivity {
             paintBars(stage);
             paintStates(stage);
             tvHint.setText(hint(stage));
-            ticker.postDelayed(this::onTick, POLL_MS);
+            ticker.postDelayed(this::onTick, Api.pollDelay("/api/v1/speedtest/status", POLL_MS));
         } else {
             tvHint.setText(server.length() > 0 ? "服务器 " + server : "还没有测过");
             if (wasRunning) {
@@ -362,7 +362,8 @@ public class SpeedActivity extends BaseActivity {
                     bars.setVisibility(View.VISIBLE);
                     btnStart.setEnabled(false);
                     tvHint.setText("准备测速 · 0 秒");
-                    ticker.postDelayed(SpeedActivity.this::onTick, POLL_MS);
+                    ticker.postDelayed(SpeedActivity.this::onTick,
+                            Api.pollDelay("/api/v1/speedtest/status", POLL_MS));
                 } else {
                     Toast.makeText(SpeedActivity.this, b.optString("error", "启动失败"),
                             Toast.LENGTH_SHORT).show();

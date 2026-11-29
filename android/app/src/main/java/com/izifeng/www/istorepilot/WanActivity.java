@@ -92,7 +92,7 @@ public class WanActivity extends BaseActivity {
         public void run() {
             load(true);
             if (waiting) {
-                ticker.postDelayed(this, POLL_MS);
+                ticker.postDelayed(this, Api.pollDelay("/api/v1/network/wan", POLL_MS));
             }
         }
     };
@@ -144,7 +144,7 @@ public class WanActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         ticker.removeCallbacks(poll);
-        ticker.postDelayed(poll, POLL_MS);
+        ticker.postDelayed(poll, Api.pollDelay("/api/v1/network/wan", POLL_MS));
     }
 
     @Override
@@ -755,7 +755,7 @@ public class WanActivity extends BaseActivity {
                     waiting = true;
                     waitSince = System.currentTimeMillis();
                     ticker.removeCallbacks(poll);
-                    ticker.postDelayed(poll, POLL_MS);
+                    ticker.postDelayed(poll, Api.pollDelay("/api/v1/network/wan", POLL_MS));
                 }
             }
 
@@ -840,7 +840,7 @@ public class WanActivity extends BaseActivity {
                     waitSince = System.currentTimeMillis();
                     hero.state.setText("正在重拨…");
                     ticker.removeCallbacks(poll);
-                    ticker.postDelayed(poll, POLL_MS);
+                    ticker.postDelayed(poll, Api.pollDelay("/api/v1/network/wan", POLL_MS));
                     Sheet.message(WanActivity.this, "已开始重拨",
                             data.optString("detail", "网络会在 10-30 秒内恢复。"));
                 } else {

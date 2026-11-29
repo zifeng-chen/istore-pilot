@@ -141,7 +141,7 @@ struct ProxyView: View {
             .onAppear {
                 guard DebugRoute.sub == "group" else { return }
                 Task {
-                    try? await Task.sleep(nanoseconds: 900_000_000)
+                    try? await Task.sleep(nanoseconds: Api.pollDelay(base: 900_000_000))
                     openGroup = groups.first { !isAuto($0.str("name")) } ?? groups.first
                 }
             }
@@ -1083,7 +1083,7 @@ struct ProxyView: View {
     /// 轮询整包安装进度。任务在 Agent 侧跑，App 退后台也不会中断安装。
     private func pollPkg() async {
         for _ in 0..<900 {
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            try? await Task.sleep(nanoseconds: Api.pollDelay(base: 1_000_000_000))
             guard let j = try? await Api.get("/api/v1/proxy/install", cache: false),
                   let p = j.obj("pkg") else {
                 continue

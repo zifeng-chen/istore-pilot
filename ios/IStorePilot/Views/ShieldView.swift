@@ -247,7 +247,7 @@ struct ShieldView: View {
         }
 
         while true {
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            try? await Task.sleep(nanoseconds: Api.pollDelay(base: 1_200_000_000))
             guard let s = try? await Api.get("/api/v1/adblock/install", cache: false) else {
                 continue
             }
