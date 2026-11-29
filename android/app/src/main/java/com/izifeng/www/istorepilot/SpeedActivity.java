@@ -50,6 +50,8 @@ public class SpeedActivity extends BaseActivity {
 
     private JSONArray servers = new JSONArray();
     private String serverId = "";
+    /** 当前选中的节点在列表里的下标，0 = 自动选择 */
+    private int serverSel = 0;
     private boolean running;
     private int elapsed;
 
@@ -84,7 +86,11 @@ public class SpeedActivity extends BaseActivity {
         back.setOnClickListener(v -> finish());
         head.addView(back);
         LinearLayout titles = Ui.column(this);
-        titles.addView(Ui.largeTitle(this, "网络测速"));
+        TextView pageTitle = Ui.largeTitle(this, "网络测速");
+        // largeTitle 默认是 BOLD，这个页面标题压在返回箭头旁边，太重了
+        pageTitle.setTypeface(android.graphics.Typeface.create("sans-serif-medium",
+                android.graphics.Typeface.NORMAL));
+        titles.addView(pageTitle);
         titles.addView(Ui.text(this, "FastNet · Ookla 节点", 12, R.color.text_secondary));
         head.addView(titles);
         root.addView(head);
@@ -99,9 +105,14 @@ public class SpeedActivity extends BaseActivity {
         nodeCol.addView(tvNode);
         nodeRow.addView(nodeCol, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView pick = Ui.pill(this, "选择", R.color.accent_soft);
+        // 之前文字色用的是 accent_soft（那是给背景的浅色），压在浅底上几乎看不见
+        TextView pick = Ui.pill(this, "选择节点", R.color.primary);
+        pick.setPadding(Ui.dp(this, 12), Ui.dp(this, 7), Ui.dp(this, 12), Ui.dp(this, 7));
         pick.setOnClickListener(v -> pickServer());
-        nodeRow.addView(pick);
+        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pickLp.leftMargin = Ui.dp(this, 10);
+        nodeRow.addView(pick, pickLp);
         card.addView(nodeRow);
 
         card.addView(Ui.divider(this));
@@ -171,6 +182,8 @@ public class SpeedActivity extends BaseActivity {
         col.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(Ui.text(this, label, 11, R.color.text_secondary));
         TextView num = Ui.num(this, "—", 24, R.color.text_primary);
+        // num() 默认没有对齐方式，数字长短不一时三列视觉上会错开
+        num.setGravity(Gravity.CENTER);
         col.addView(num);
         parent.addView(col, weighted());
         return num;
@@ -395,6 +408,22 @@ public class SpeedActivity extends BaseActivity {
             histBox.addView(Ui.text(this, "还没有记录", 12, R.color.text_tertiary));
             return;
         }
+        // 表头：没有它就只能靠数字大小猜哪列是下行
+        LinearLayout head = Ui.row(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, 0, 0, Ui.dp(this, 4));
+        head.addView(Ui.text(this, "时间", 11, R.color.text_tertiary),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView hDown = Ui.text(this, "下行 ↓", 11, R.color.text_tertiary);
+        hDown.setGravity(Gravity.END);
+        head.addView(hDown, new LinearLayout.LayoutParams(Ui.dp(this, 74),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView hUp = Ui.text(this, "上行 ↑", 11, R.color.text_tertiary);
+        hUp.setGravity(Gravity.END);
+        head.addView(hUp, new LinearLayout.LayoutParams(Ui.dp(this, 74),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        histBox.addView(head);
+
         for (int i = 0; i < rows.length() && i < 8; i++) {
             JSONObject r = rows.optJSONObject(i);
             if (r == null) {
@@ -409,16 +438,21 @@ public class SpeedActivity extends BaseActivity {
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             String down = String.format(java.util.Locale.US, "%.1f", r.optDouble("down", 0));
             String up = String.format(java.util.Locale.US, "%.1f", r.optDouble("up", 0));
-            line.addView(Ui.text(this, down, 12, R.color.text_primary),
-                    new LinearLayout.LayoutParams(Ui.dp(this, 66),
-                            ViewGroup.LayoutParams.WRAP_CONTENT));
-            TextView tvUpRow = Ui.text(this, up, 12, R.color.text_primary);
-            tvUpRow.setGravity(Gravity.END);
-            line.addView(tvUpRow, new LinearLayout.LayoutParams(Ui.dp(this, 66),
+            // 数值用等宽数字，列才对得齐；每列都带箭头，才不用回头翻表头
+            TextView tvDownRow = Ui.num(this, down, 12.5f, R.color.text_primary);
+            tvDownRow.setGravity(Gravity.END);
+            line.addView(tvDownRow, new LinearLayout.LayoutParams(Ui.dp(this, 74),
                     ViewGroup.LayoutParams.WRAP_CONTENT));
-            line.getChildAt(1).setTextAlignment(View.TEXT_ALIGNMENT_TEXT_END);
+            TextView tvUpRow = Ui.num(this, up, 12.5f, R.color.text_primary);
+            tvUpRow.setGravity(Gravity.END);
+            line.addView(tvUpRow, new LinearLayout.LayoutParams(Ui.dp(this, 74),
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
             histBox.addView(line);
         }
+    }
+
+    private int selectedIndex() {
+        return serverSel;
     }
 
     private void pickServer() {
@@ -438,12 +472,12 @@ public class SpeedActivity extends BaseActivity {
             names.add(name + " · " + s.optString("isp", ""));
             ids.add(s.optString("id", ""));
         }
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("选择测速节点")
-                .setItems(names.toArray(new String[0]), (d, which) -> {
+        // 原来用 AlertDialog.setItems：系统列表样式、行高很挤、和 App 其它弹层不是一个东西
+        com.izifeng.www.istorepilot.widget.Sheet.choose(this, "选择测速节点",
+                names.toArray(new String[0]), selectedIndex(), which -> {
                     serverId = ids.get(which);
+                    serverSel = which;
                     tvNode.setText(which == 0 ? "自动选择" : names.get(which).split(" · ")[0]);
-                })
-                .show();
+                });
     }
 }
