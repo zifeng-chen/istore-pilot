@@ -303,7 +303,8 @@ struct OverviewView: View {
         let load = d.obj("load") ?? [:]
         let temps = d.objs("temperature")
         let hot = temps.map { $0.dbl("celsius") }.max() ?? 0
-        let (_, tt) = load.pair("threads")
+        let procRun = load.int("procs_running")
+        let procAll = load.int("procs_total")
         let disk = biggestDisk()
         let cpuPct = cpu.dbl("percent")
 
@@ -322,7 +323,8 @@ struct OverviewView: View {
                           value: F.pct(cpuPct),
                           ratio: cpuPct / 100,
                           color: meterColor(cpuPct),
-                          note: "\(tt) 线程" + (hot > 0 ? "　\(F.temp(hot))" : ""))
+                          note: (procAll > 0 ? "进程 \(procRun) / \(procAll)" : "进程 —")
+                                + (hot > 0 ? "　\(F.temp(hot))" : ""))
 
                 metricRow(title: "内存",
                           value: F.pct(mem.dbl("percent")),

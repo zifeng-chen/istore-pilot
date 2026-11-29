@@ -141,8 +141,16 @@ def load() -> dict:
         one, five, fifteen = (float(x) for x in parts[:3])
     except (ValueError, IndexError):
         one = five = fifteen = 0.0
-    threads = parts[3] if len(parts) > 3 else ""
-    return {"load1": one, "load5": five, "load15": fifteen, "threads": threads}
+    # /proc/loadavg 第 4 段是 "运行中/总进程数"，不是线程数。
+    # 之前直接当 threads 返回，客户端显示成「345 线程」，把用户带偏了。
+    running, total = 0, 0
+    if len(parts) > 3 and "/" in parts[3]:
+        try:
+            running, total = (int(x) for x in parts[3].split("/", 1))
+        except ValueError:
+            running, total = 0, 0
+    return {"load1": one, "load5": five, "load15": fifteen,
+            "procs_running": running, "procs_total": total}
 
 
 def uptime() -> float:

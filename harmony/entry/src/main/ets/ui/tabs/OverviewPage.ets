@@ -55,7 +55,8 @@ export struct OverviewPage {
   @Local temp: string = '';
   @Local tempWarm: boolean = false;
   @Local load1: string = '—';
-  @Local threads: string = '—';
+  /** 进程 运行中 / 总数 —— 不是线程数，别按线程理解 */
+  @Local procs: string = '—';
   @Local rxNow: string = '—';
   @Local txNow: string = '—';
   @Local rxTotal: string = '—';
@@ -399,7 +400,9 @@ export struct OverviewPage {
     this.upAt = Date.now();
     this.uptime = Fmt.uptime(this.upBase);
     this.load1 = load.num('load1', 0).toFixed(2);
-    this.threads = load.str('threads', '—');
+    const run: number = load.num('procs_running', 0);
+    const all: number = load.num('procs_total', 0);
+    this.procs = all > 0 ? ('进程 ' + run.toString() + ' / ' + all.toString()) : '进程 —';
 
     this.cpuPct = cpu.num('percent', 0) / 100;
     this.cpuText = cpu.num('percent', 0).toFixed(0) + '%';
@@ -801,7 +804,7 @@ export struct OverviewPage {
         label: 'CPU',
         ratio: this.cpuPct,
         value: this.cpuText,
-        detail: this.threads + ' 线程'
+        detail: this.procs
           + (this.temp.length > 0 && this.temp !== '—' ? ' · ' + this.temp : '')
       })
       MeterRow({ label: '内存', ratio: this.memPct, value: this.memText, detail: this.memDetail })

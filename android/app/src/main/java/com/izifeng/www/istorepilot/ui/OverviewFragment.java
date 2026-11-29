@@ -602,17 +602,17 @@ public class OverviewFragment extends BaseFragment {
         double temp = maxTemp(b.optJSONArray("temperature"));
 
         JSONObject load = b.optJSONObject("load");
-        String threads = load == null ? "" : load.optString("threads", "");
-        int slash = threads.indexOf('/');
-        if (slash >= 0) {
-            threads = threads.substring(slash + 1);
-        }
+        // 这里以前读的是 /proc/loadavg 的 "运行/总进程" 再截掉前半段，
+        // 显示成「345 线程」—— 数字是进程总数，跟线程没关系。
+        // 现在后端直接给两个字段，按「进程 1 / 499」显示。
+        int procRun = load == null ? 0 : load.optInt("procs_running", 0);
+        int procAll = load == null ? 0 : load.optInt("procs_total", 0);
         if (meterCpu != null) {
             meterCpu.setRatio((float) (cpuPct / 100.0));
             meterCpu.setValue(Math.round(cpuPct) + "%");
             StringBuilder detail = new StringBuilder();
-            if (!threads.isEmpty()) {
-                detail.append(threads).append(" 线程");
+            if (procAll > 0) {
+                detail.append("进程 ").append(procRun).append(" / ").append(procAll);
             }
             if (temp > 0) {
                 detail.append(detail.length() > 0 ? "　" : "").append(Fmt.temp(temp));
