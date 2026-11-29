@@ -1,0 +1,69 @@
+<%
+local fs    = require "nixio.fs"
+local jsonc = require "luci.jsonc"
+
+local raw = fs.readfile("/etc/istore-agent/config.json")
+local t = {}
+if raw then
+	local ok, conf = pcall(function() return jsonc.parse(raw) end)
+	if ok and type(conf) == "table" then t = conf.tls or {} end
+end
+local base = luci.dispatcher.build_url("admin/services/istore_agent")
+
+local subj, expire = "", ""
+local path = (t.mode == "custom") and "/etc/istore-agent/tls/custom/cert.pem"
+	or "/etc/istore-agent/tls/cert.pem"
+if fs.access(path) then
+	subj = (luci.sys.exec("openssl x509 -in " .. path .. " -noout -subject 2>/dev/null") or "")
+		:gsub("^subject=%s*", ""):gsub("\n", "")
+	expire = (luci.sys.exec("openssl x509 -in " .. path .. " -noout -enddate 2>/dev/null") or "")
+		:gsub("^notAfter=", ""):gsub("\n", "")
+end
+%>
+
+<style>
+.tf-card { border:1px solid rgba(127,127,127,.22); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+.tf-row { margin-bottom:12px; }
+.tf-lbl { display:block; font-size:11px; opacity:.55; margin-bottom:5px; }
+.tf-in { width:100%; box-sizing:border-box; padding:8px 10px; font-size:13px;
+	border:1px solid rgba(127,127,127,.28); border-radius:8px; background:transparent; color:inherit; }
+.tf-in:focus { outline:none; border-color:#0e9f7e; }
+.tf-ta { font-family:monospace; font-size:12px; resize:vertical; }
+.tf-hint { font-size:11.5px; opacity:.6; line-height:1.7; }
+.tf-acts { display:flex; gap:10px; margin-top:4px; }
+.tf-btn { padding:8px 16px; border-radius:8px; font-size:13px; cursor:pointer;
+	border:1px solid rgba(127,127,127,.3); background:transparent; color:inherit; text-decoration:none !important; }
+.tf-btn.main { background:#0e9f7e; border-color:#0e9f7e; color:#fff !important; }
+</style>
+
+<h2>用自己的证书</h2>
+
+<form method="post" action="<%=base%>/tls">
+	<div class="tf-card">
+		<div class="tf-hint" style="margin-bottom:12px">
+			当前证书：<%= (subj ~= "") and subj or "未生成" %>
+			<% if expire ~= "" then %> · 到期 <%= expire %><% end %><br />
+			上传后会自动切换到这个方式并启用加密。校验 PEM 格式、私钥不带密码、两者成对；
+			任何一项不过都会拒绝，原证书不受影响。
+		</div>
+		<div class="tf-row">
+			<span class="tf-lbl">域名（证书里包含的名字）</span>
+			<input class="tf-in" type="text" name="domain" placeholder="router.example.com"
+				value="<%= t.domain or "" %>" />
+		</div>
+		<div class="tf-row">
+			<span class="tf-lbl">证书 PEM（fullchain 也行）</span>
+			<textarea class="tf-in tf-ta" name="cert" rows="7"
+				placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+		</div>
+		<div class="tf-row">
+			<span class="tf-lbl">私钥 PEM（不能带密码）</span>
+			<textarea class="tf-in tf-ta" name="key" rows="7"
+				placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+		</div>
+	</div>
+	<div class="tf-acts">
+		<button type="submit" class="tf-btn main">上传并启用</button>
+		<a class="tf-btn" href="<%=base%>">返回</a>
+	</div>
+</form>

@@ -32,6 +32,11 @@ function index()
 	-- 加密连接的开关：页面上的按钮直接打到这两个入口
 	entry({"admin", "services", "istore_agent", "tls"},
 		call("action_tls")).leaf = true
+
+	-- 上传证书的独立页面：CBI 页面本身是 form，里面再放 form 不合法，
+	-- 所以表单单独一页，从卡片上的「配置证书」跳过来
+	entry({"admin", "services", "istore_agent", "tlscert"},
+		template("istore_agent/tls_form"), _("配置证书"), 11).leaf = true
 end
 
 function action_restart()
