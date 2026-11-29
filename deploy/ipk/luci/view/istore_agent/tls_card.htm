@@ -14,9 +14,10 @@ local base    = luci.dispatcher.build_url("admin/services/istore_agent")
 %>
 
 <style>
-.tls-opts { display:flex; gap:12px; flex-wrap:wrap; margin-top:8px; }
-.tls-opt { flex:1 1 240px; border:1px solid rgba(127,127,127,.22); border-radius:10px;
-	padding:12px 14px; display:flex; flex-direction:column; }
+.tls-wrap { padding:12px 0 10px; }
+.tls-opts { display:flex; gap:14px; flex-wrap:wrap; margin:0; }
+.tls-opt { flex:1 1 260px; border:1px solid rgba(127,127,127,.22); border-radius:10px;
+	padding:14px 16px; display:flex; flex-direction:column; }
 .tls-opt.on { border-color:#0e9f7e; box-shadow:inset 0 0 0 1px #0e9f7e; }
 .tls-opt-h { font-size:13px; font-weight:600; display:flex; align-items:center; gap:8px; }
 .tls-tag { font-size:10.5px; font-weight:400; color:#0e9f7e; background:rgba(14,159,126,.1);
@@ -61,8 +62,8 @@ body.dark .tls-dlg, [data-darkmode="true"] .tls-dlg { background:#1b1d21; color:
 		两种只影响加密端口，不改变 8443 的普通连接。
 	</div>
 	<div class="cbi-section-node">
-
-<div class="tls-opts">
+		<div class="tls-wrap">
+			<div class="tls-opts">
 	<div class="tls-opt <%= (mode ~= "custom") and "on" or "" %>">
 		<div class="tls-opt-h">自动签发
 			<% if mode ~= "custom" and enabled then %><span class="tls-tag">当前在用</span><% end %>
@@ -93,8 +94,8 @@ body.dark .tls-dlg, [data-darkmode="true"] .tls-dlg { background:#1b1d21; color:
 			<button type="button" id="tls-open">配置证书</button>
 		</div>
 	</div>
-</div>
-
+			</div>
+		</div>
 	</div>
 </div>
 
