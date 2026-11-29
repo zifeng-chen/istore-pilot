@@ -181,8 +181,10 @@ def check_py(issues: list[Issue], rp: str, text: str) -> None:
     for i, line in enumerate(text.splitlines(), 1):
         s = line.strip()
         # agent 是服务端，print 会进 stdout 而不是 logread，排查时会丢
+        # CLI 脚本的 print 就是它的输出（给 LuCI / shell 读 JSON），不算问题
+        is_cli = os.path.basename(rp).endswith("cli.py") or "tlscli" in rp
         if s.startswith("print(") and "/agent/" in "/" + rp \
-                and "[istore-agent]" not in s:
+                and "[istore-agent]" not in s and not is_cli:
             issues.append(Issue(rp, i, 1, "warn", "PY-PRINT",
                                 "agent 里用 print，应走日志", s[:50]))
         if re.match(r"except\s*:\s*$", s):

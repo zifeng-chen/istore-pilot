@@ -45,20 +45,20 @@ def main(argv: list) -> int:
     elif cmd == "mode":
         want = argv[2] if len(argv) > 2 else "auto"
         if want not in ("auto", "custom"):
-            print(json.dumps({"ok": False, "error": "mode 只能是 auto / custom"}))
+            print(json.dumps({"ok": False, "error": "mode 只能是 auto / custom"}))  # style-ok
             return 1
         tls["mode"] = want
         # 选自定义模式但还没传证书时，先把加密关掉，免得服务起不来
         if want == "custom" and not (tls.get("cert") or tlscert.custom_info().get("present")):
             tls["enabled"] = False
     elif cmd != "status":
-        print(json.dumps({"ok": False, "error": "未知命令：%s" % cmd}))
+        print(json.dumps({"ok": False, "error": "未知命令：%s" % cmd}))  # style-ok 命令行输出
         return 1
 
     conf["tls"] = tls
     if cmd != "status":
         config.save(conf)
-    print(json.dumps(dict(_state(), ok=True), ensure_ascii=False))
+    print(json.dumps(dict(_state(), ok=True), ensure_ascii=False))  # style-ok 给 LuCI 读 JSON
     return 0
 
 
