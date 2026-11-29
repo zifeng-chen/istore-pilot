@@ -195,41 +195,17 @@ table.sort(apks, function(a, b) return a.mtime > b.mtime end)
 .ia-bad { color:#e0453a; } .ia-bad .ia-dot { background:#e0453a; }
 .ia-warn { color:#d98200; } .ia-warn .ia-dot { background:#d98200; }
 .ia-hint { font-size:12px; opacity:.65; line-height:1.7; }
-.ia-card { border:1px solid rgba(127,127,127,.22); border-radius:12px; margin-bottom:14px; overflow:hidden; }
-.ia-card-h { padding:11px 16px; font-weight:600; font-size:13px; background:rgba(127,127,127,.07);
-	border-bottom:1px solid rgba(127,127,127,.12); }
-.ia-tls { display:flex; gap:20px; padding:16px; align-items:flex-start; flex-wrap:wrap; }
-.ia-tls-l { flex:0 0 190px; min-width:170px; }
-.ia-tls-r { flex:1 1 320px; min-width:260px; border-left:1px solid rgba(127,127,127,.12); padding-left:20px; }
-.ia-tls-state { display:flex; align-items:center; gap:7px; font-size:16px; font-weight:600; }
-.ia-tls-state.on { color:#1a9c62; }
-.ia-tls-state.off { color:#c08a1e; }
-.ia-tls-state .ia-dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
-.ia-tls-meta { font-size:12px; opacity:.62; margin:6px 0 2px; }
-.ia-tls-kind { font-size:12px; opacity:.62; margin-bottom:12px; }
-.ia-kv { display:flex; gap:10px; padding:5px 0; font-size:12.5px; }
-.ia-kv .k { opacity:.55; min-width:64px; flex:0 0 auto; }
-.ia-kv .v { flex:1; word-break:break-all; }
-.ia-kv .mono { font-family:monospace; font-size:11.5px; }
-.ia-tls-sec { margin-top:14px; border-top:1px solid rgba(127,127,127,.12); padding-top:12px; }
-.ia-tls-sec-h { font-size:13px; font-weight:600; margin-bottom:10px; display:flex; align-items:center; gap:8px; }
-.ia-tls-tag { font-weight:400; font-size:11px; opacity:.55; background:rgba(127,127,127,.12);
-	padding:2px 8px; border-radius:999px; }
-.ia-tls-form { margin:0; }
-.ia-fl2 { display:flex; gap:10px; }
-.ia-fl2 .ia-fl { flex:1; min-width:0; }
-.ia-fl-inline { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
-.ia-fl-inline span { margin:0; flex:0 0 40px; }
-.ia-fl-row { display:flex; align-items:flex-end; gap:14px; margin-bottom:10px; flex-wrap:wrap; }
-.ia-fl-domain { flex:1 1 260px; margin-bottom:0; }
-.ia-tls-foot { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding-bottom:2px; }
-.ia-tls-tip { font-size:11.5px; opacity:.55; }
-.ia-fl { display:block; margin-bottom:10px; }
-.ia-fl span { display:block; font-size:11px; opacity:.6; margin-bottom:4px; }
-.ia-fl input, .ia-fl textarea { width:100%; box-sizing:border-box; font-family:monospace;
-	font-size:12px; padding:7px 9px; border:1px solid rgba(127,127,127,.3);
-	border-radius:8px; background:transparent; color:inherit; }
-.ia-fl textarea { resize:vertical; }
+.ia-sec { border:1px solid rgba(127,127,127,.22); border-radius:10px;
+	padding:12px 14px; margin:12px 0; }
+.ia-sec .k { font-size:11px; opacity:.6; letter-spacing:.04em; display:block; margin-bottom:8px; }
+.ia-row { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
+.ia-col { flex:1 1 220px; min-width:0; }
+.ia-lbl { display:block; font-size:11px; opacity:.55; margin-bottom:5px; }
+.ia-in { width:100%; box-sizing:border-box; padding:8px 10px; font-size:13px;
+	border:1px solid rgba(127,127,127,.28); border-radius:8px;
+	background:transparent; color:inherit; }
+.ia-in:focus { outline:none; border-color:#0e9f7e; }
+.ia-ta { font-family:monospace; font-size:12px; resize:vertical; }
 .ia-actions { margin-top:14px; display:flex; gap:8px; flex-wrap:wrap; }
 .ia-btn { display:inline-block; padding:8px 16px; border-radius:8px; background:#0e9f7e;
 	color:#fff !important; text-decoration:none !important; font-size:13px; cursor:pointer; border:none; }
@@ -261,8 +237,9 @@ body.dark .ia-dlg, [data-darkmode="true"] .ia-dlg { background:#1b1d21; color:#e
 	border:1px solid rgba(127,127,127,.35); background:transparent; color:inherit; cursor:pointer; }
 .ia-empty { padding:18px 0; font-size:12px; opacity:.65; line-height:1.8; }
 @media (max-width:640px) {
+	.ia-row { flex-direction:column; align-items:stretch; }
+	.ia-col { flex:1 1 auto; }
 	.ia-tls-r { border-left:0; padding-left:0; border-top:1px solid rgba(127,127,127,.12); padding-top:12px; width:100%; }
-	.ia-fl2 { flex-direction:column; gap:0; }
 }
 </style>
 
@@ -288,74 +265,16 @@ body.dark .ia-dlg, [data-darkmode="true"] .ia-dlg { background:#1b1d21; color:#e
 		<div class="v" style="font-size:15px" id="ia-up" data-sec="<%= uptime_attr %>"><%= uptime %></div>
 	</div>
 	<div class="ia-box">
+		<div class="k">加密连接</div>
+		<div class="v <%= tls.enabled and "ia-ok" or "ia-warn" %>">
+			<span class="ia-dot"></span><%= tls.enabled and "已开启" or "未开启" %>
+		</div>
+	</div>
+	<div class="ia-box">
 		<div class="k">开机自启</div>
 		<div class="v <%= enabled and "ia-ok" or "ia-warn" %>">
 			<span class="ia-dot"></span><%= enabled and "已启用" or "已关闭" %>
 		</div>
-	</div>
-</div>
-
-<div class="ia-card">
-	<div class="ia-card-h">加密连接</div>
-
-	<div class="ia-tls">
-		<div class="ia-tls-l">
-			<div class="ia-tls-state <%= tls.enabled and "on" or "off" %>">
-				<span class="ia-dot"></span><%= tls.enabled and "已开启" or "未开启" %>
-			</div>
-			<div class="ia-tls-meta">
-				<%= tls.enabled and ("端口 " .. tostring(tls.port or 8444)) or "当前为明文 HTTP" %>
-			</div>
-			<div class="ia-tls-kind">当前：<%= (tls.mode == "custom") and "自己的证书" or "路由器自动签发" %></div>
-			<% if tls.enabled then %>
-				<a class="ia-btn ghost" href="<%= tls_url %>?m=off">关闭加密</a>
-			<% else %>
-				<a class="ia-btn" href="<%= tls_url %>?m=on&t=auto">一键开启</a>
-			<% end %>
-		</div>
-		<div class="ia-tls-r">
-			<% if tls.subject and tls.subject ~= "" then %>
-			<div class="ia-kv"><span class="k">证书主体</span><span class="v"><%= tls.subject %></span></div>
-			<% end %>
-			<% if tls.expire and tls.expire ~= "" then %>
-			<div class="ia-kv"><span class="k">到期时间</span><span class="v"><%= tls.expire %></span></div>
-			<% end %>
-			<% if tls.fp and tls.fp ~= "" then %>
-			<div class="ia-kv"><span class="k">SHA-256</span><span class="v mono"><%= tls.fp %></span></div>
-			<% end %>
-		</div>
-	</div>
-
-	<div class="ia-tls-sec">
-		<div class="ia-tls-sec-h">
-			<span>用自己的证书</span>
-			<span class="ia-tls-tag">域名 + Let's Encrypt</span>
-		</div>
-		<form method="post" action="<%= tls_url %>" class="ia-tls-form">
-			<div class="ia-fl-row">
-				<label class="ia-fl ia-fl-domain">
-					<span>域名</span>
-					<input type="text" name="domain" placeholder="router.example.com"
-						value="<%= tls.domain or "" %>" />
-				</label>
-				<div class="ia-tls-foot">
-					<button type="submit" class="ia-btn">上传并启用</button>
-					<span class="ia-tls-tip">先校验格式与配对，失败保留原证书</span>
-				</div>
-			</div>
-			<div class="ia-fl2">
-				<label class="ia-fl">
-					<span>证书 PEM</span>
-					<textarea name="cert" rows="6"
-						placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-				</label>
-				<label class="ia-fl">
-					<span>私钥 PEM（不能带密码）</span>
-					<textarea name="key" rows="6"
-						placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
-				</label>
-			</div>
-		</form>
 	</div>
 </div>
 
@@ -376,6 +295,49 @@ body.dark .ia-dlg, [data-darkmode="true"] .ia-dlg { background:#1b1d21; color:#e
 	<% else %>
 		一切正常。App 连不上时，先确认手机和路由器在同一个局域网。
 	<% end %>
+</div>
+
+<div class="ia-sec">
+	<div class="k">加密连接 · 用自己的证书（域名 + Let's Encrypt）</div>
+	<div class="ia-hint" style="margin-bottom:10px">
+		当前证书：<%= (tls.subject ~= "") and tls.subject or "未生成" %>
+		<% if tls.expire and tls.expire ~= "" then %> · 到期 <%= tls.expire %><% end %>
+		<% if tls.fp and tls.fp ~= "" then %><br />SHA-256 <%= tls.fp %><% end %>
+	</div>
+	<form method="post" action="<%= tls_url %>">
+		<div class="ia-row">
+			<div class="ia-col">
+				<span class="ia-lbl">域名（证书里包含的名字）</span>
+				<input class="ia-in" type="text" name="domain" placeholder="router.example.com"
+					value="<%= tls.domain or "" %>" />
+			</div>
+			<div class="ia-col" style="flex:0 0 auto">
+				<% if tls.enabled then %>
+					<a class="ia-btn ghost" href="<%= tls_url %>?m=off">关闭加密</a>
+				<% else %>
+					<a class="ia-btn ghost" href="<%= tls_url %>?m=on&t=auto">一键开启</a>
+				<% end %>
+			</div>
+			<div class="ia-col" style="flex:0 0 auto">
+				<button type="submit" class="ia-btn">上传并启用</button>
+			</div>
+		</div>
+		<div class="ia-row" style="margin-top:10px">
+			<div class="ia-col">
+				<span class="ia-lbl">证书 PEM</span>
+				<textarea class="ia-in ia-ta" name="cert" rows="5"
+					placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+			</div>
+			<div class="ia-col">
+				<span class="ia-lbl">私钥 PEM（不能带密码）</span>
+				<textarea class="ia-in ia-ta" name="key" rows="5"
+					placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+			</div>
+		</div>
+		<div class="ia-hint" style="margin-top:8px">
+			一键开启由路由器自签证书；上传自己的证书则改走系统信任链，失败会保留原证书。
+		</div>
+	</form>
 </div>
 
 <div class="ia-actions">
