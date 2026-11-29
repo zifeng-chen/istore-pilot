@@ -1,5 +1,6 @@
 import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { Tls } from '../core/Tls';
 
 export interface HttpResult {
   ok: boolean;
@@ -18,6 +19,19 @@ export interface HttpResult {
  * 让用户等着转圈不如早点报错。
  */
 export class Http {
+  /** 开了加密就把 http://host:8443 换成 https://host:8444 */
+  private static fixBase(base: string): string {
+    return Tls.enabled() ? Tls.encryptBase(base) : base;
+  }
+
+  /** 鸿蒙只能用 caPath 指定信任的证书文件，等价于 pinning */
+  private static withTls(options: http.HttpRequestOptions): http.HttpRequestOptions {
+    const ca: string = Tls.ca();
+    if (ca.length > 0) {
+      options.caPath = ca;
+    }
+    return options;
+  }
   private static readonly CONNECT_TIMEOUT: number = 6000;
   private static readonly READ_TIMEOUT: number = 12000;
 
@@ -30,7 +44,7 @@ export class Http {
    */
   static async sendRaw(base: string, token: string, path: string,
     filename: string, data: ArrayBuffer): Promise<HttpResult> {
-    const url: string = Http.join(base, path);
+    const url: string = Http.join(Http.fixBase(base), path);
     if (url.length === 0) {
       return { ok: false, code: -1, body: '', error: '服务器地址为空' };
     }
@@ -51,7 +65,7 @@ export class Http {
         expectDataType: http.HttpDataType.STRING,
         extraData: data
       };
-      const res = await req.request(url, options);
+      const res = await req.request(url, Http.withTls(options));
       const text: string = typeof res.result === 'string'
         ? res.result as string
         : JSON.stringify(res.result);
@@ -67,7 +81,7 @@ export class Http {
 
   static async send(base: string, token: string, method: string, path: string,
     body: string): Promise<HttpResult> {
-    const url: string = Http.join(base, path);
+    const url: string = Http.join(Http.fixBase(base), path);
     if (url.length === 0) {
       return {
         ok: false, code: -1, body: '', error: '服务器地址为空'
@@ -95,7 +109,7 @@ export class Http {
         options.extraData = body;
       }
 
-      const res = await req.request(url, options);
+      const res = await req.request(url, Http.withTls(options));
       let text: string = '';
       if (typeof res.result === 'string') {
         text = res.result as string;
@@ -153,7 +167,7 @@ export class Http {
    */
   static async upload(base: string, token: string, path: string,
     filename: string, data: ArrayBuffer): Promise<HttpResult> {
-    const url: string = Http.join(base, path);
+    const url: string = Http.join(Http.fixBase(base), path);
     if (url.length === 0) {
       return { ok: false, code: -1, body: '', error: '服务器地址为空' };
     }
@@ -176,7 +190,7 @@ export class Http {
         expectDataType: http.HttpDataType.STRING,
         extraData: data
       };
-      const res = await req.request(url, options);
+      const res = await req.request(url, Http.withTls(options));
       let text: string = '';
       if (typeof res.result === 'string') {
         text = res.result as string;

@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { router } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { Api, ApiResult } from '../../api/Api';
+import { Tls } from '../../core/Tls';
 import { J } from '../../core/Json';
 import { AppInfo } from '../../core/AppInfo';
 import { UI, UIState } from '../../core/UIState';
@@ -78,6 +79,8 @@ export struct SettingsPage {
   @Local f2: string = '';
   @Local busy: boolean = false;
   @Local toast: string = '';
+  /** 加密连接开关（与 core/Tls 里的持久化状态同步） */
+  @Local tlsOn: boolean = false;
   @Local cacheText: string = '—';
 
   @Local winW: number = 360;
@@ -230,6 +233,55 @@ export struct SettingsPage {
     }
     const pick: string = preferred.length > 0 ? preferred : first;
     return pick.length > 0 ? pick : '—';
+  }
+
+  /**
+   * 加密连接开关。
+   *
+   * 打开：让路由器起 HTTPS 端口 → 取回证书 → 存进沙箱（http 的 caPath 用）→
+   *      再用 https 探活一次，通了才算成功；不通立刻回滚，避免用户被锁在门外。
+   * 关闭：只清本地标记，路由器的 8443 一直是 HTTP，随时能回来。
+   */
+  private async toggleTls(): Promise<void> {
+    const ctx = this.ctx();
+    const want: boolean = !this.tlsOn;
+    const payload: Record<string, Object> = { 'enabled': want };
+    const r: ApiResult = await Api.post(ctx, '/api/v1/tls', payload);
+    if (!r.ok) {
+      this.flash('切换失败：' + r.error);
+      return;
+    }
+    if (!want) {
+      await Tls.off();
+      this.tlsOn = false;
+      this.flash('已切回明文连接');
+      return;
+    }
+
+    const c: ApiResult = await Api.get(ctx, '/api/v1/tls/cert');
+    if (!c.ok) {
+      this.flash('取证书失败：' + c.error);
+      return;
+    }
+    const pem: string = c.data.str('pem', '');
+    const fp: string = c.data.str('fingerprint', '');
+    const port: number = c.data.num('port', 8444);
+    const saved: boolean = await Tls.save(ctx, pem, fp, port);
+    if (!saved) {
+      this.flash('证书保存失败');
+      return;
+    }
+
+    // 用 https 探一次活：这一步失败说明证书或端口不对，必须退回明文，
+    // 否则用户会以为「点了一下就再也连不上了」
+    const probe: ApiResult = await Api.getFresh(ctx, '/api/v1/ping');
+    if (!probe.ok) {
+      await Tls.off();
+      this.flash('HTTPS 连不通，已退回明文');
+      return;
+    }
+    this.tlsOn = true;
+    this.flash('已切换到加密连接');
   }
 
   private flash(text: string): void {
@@ -899,6 +951,21 @@ export struct SettingsPage {
 
       Hairline({ indent: 16 });
 
+      SettingRow({
+        glyph: Glyph.SECURITY,
+        title: '加密连接',
+        subtitle: this.tlsOn
+          ? ('已开启 · HTTPS ' + Tls.port().toString())
+          : '走 HTTPS，App 会记住这台路由器的证书',
+        value: this.tlsOn ? '已开启' : '已关闭',
+        valueSize: 0,
+        first: true,
+        danger: false,
+        arrow: true,
+        onTap: () => {
+          this.toggleTls();
+        }
+      });
       SettingRow({
         glyph: Glyph.THEME,
         title: '主题',

@@ -3,6 +3,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { display, router, window } from '@kit.ArkUI';
 import { Api, ApiResult } from '../api/Api';
 import { Session } from '../core/Session';
+import { Tls } from '../core/Tls';
 import { Demo } from '../core/Demo';
 import { Shell } from '../core/Shell';
 import { UI, UIState } from '../core/UIState';
@@ -76,6 +77,8 @@ struct Index {
     }, 4000);
 
     await Session.init(ctx);
+    // 加密开关要早于第一个请求读出来：晚一步就会用明文发一次
+    await Tls.init(ctx);
     // 演示态从本地恢复：上次停在演示模式的话，这一屏的数据不能去连路由器
     await Demo.init(ctx);
     // 先把状态栏图标转白再去 await：放到后面会让首帧带着深色图标压在深绿底上
