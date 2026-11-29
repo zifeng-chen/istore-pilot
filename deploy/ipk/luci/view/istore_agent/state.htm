@@ -7,6 +7,40 @@ local port    = uci:get("istore-agent", "main", "port") or "8443"
 local bind    = uci:get("istore-agent", "main", "bind") or "192.168.100.1"
 local enabled = uci:get_bool("istore-agent", "main", "enabled")
 
+-- 加密连接状态：读 config.json，证书信息用 openssl 现场取
+local function tls_state()
+	local raw = fs.readfile("/etc/istore-agent/config.json")
+	if not raw then return { known = false } end
+	local ok, conf = pcall(function() return require("luci.jsonc").parse(raw) end)
+	if not ok or type(conf) ~= "table" then return { known = false } end
+	local t = conf.tls or {}
+	local st = {
+		known   = true,
+		enabled = t.enabled and true or false,
+		mode    = t.mode or "auto",
+		port    = t.port or 8444,
+		domain  = t.domain or "",
+	}
+	-- 当前生效的证书：自定义优先
+	local path = (st.mode == "custom") and "/etc/istore-agent/tls/custom/cert.pem"
+		or "/etc/istore-agent/tls/cert.pem"
+	if fs.access(path) then
+		st.cert = path
+		st.subject = (sys.exec("openssl x509 -in " .. path .. " -noout -subject 2>/dev/null") or "")
+			:gsub("^subject=%s*", ""):gsub("\n", "")
+		st.expire = (sys.exec("openssl x509 -in " .. path .. " -noout -enddate 2>/dev/null") or "")
+			:gsub("^notAfter=", ""):gsub("\n", "")
+		st.fp = (sys.exec("openssl x509 -in " .. path .. " -noout -fingerprint -sha256 2>/dev/null") or "")
+			:gsub("^.*=", ""):gsub("\n", ""):sub(1, 29) .. "…"
+	end
+	return st
+end
+
+-- 渲染失败也不能白屏：这一段是附加信息，出错就整体降级成「读取失败」
+local ok_tls, tls = pcall(tls_state)
+if not ok_tls or type(tls) ~= "table" then tls = { known = false } end
+local tls_url = luci.dispatcher.build_url("admin/services/istore_agent/tls")
+
 -- 进程怎么找：不能再用 `pgrep -f 'istore-agent/run.py'`。
 -- 这个模式会匹配到**执行 pgrep 的那个 shell**（它的命令行里就有这串字），
 -- pid 回绕之后 shell 的 pid 往往比 Agent 还小，`head -1` 就挑到它了 ——
@@ -161,6 +195,16 @@ table.sort(apks, function(a, b) return a.mtime > b.mtime end)
 .ia-bad { color:#e0453a; } .ia-bad .ia-dot { background:#e0453a; }
 .ia-warn { color:#d98200; } .ia-warn .ia-dot { background:#d98200; }
 .ia-hint { font-size:12px; opacity:.65; line-height:1.7; }
+.ia-card { border:1px solid rgba(127,127,127,.22); border-radius:10px; margin-bottom:12px; overflow:hidden; }
+.ia-card-h { padding:10px 14px; font-weight:600; font-size:13px; background:rgba(127,127,127,.07); }
+.ia-card-b { padding:6px 14px 12px; }
+.ia-kv { display:flex; gap:12px; padding:6px 0; font-size:13px; border-bottom:1px solid rgba(127,127,127,.12); }
+.ia-kv:last-of-type { border-bottom:0; }
+.ia-kv .k { opacity:.6; min-width:78px; }
+.ia-kv .v { flex:1; word-break:break-all; }
+.ia-kv .mono { font-family:monospace; font-size:12px; }
+.ia-tls-acts { display:flex; gap:8px; margin:10px 0 8px; }
+.ia-note { font-size:12px; opacity:.6; line-height:1.7; }
 .ia-actions { margin-top:14px; display:flex; gap:8px; flex-wrap:wrap; }
 .ia-btn { display:inline-block; padding:8px 16px; border-radius:8px; background:#0e9f7e;
 	color:#fff !important; text-decoration:none !important; font-size:13px; cursor:pointer; border:none; }
@@ -218,6 +262,42 @@ body.dark .ia-dlg, [data-darkmode="true"] .ia-dlg { background:#1b1d21; color:#e
 		<div class="k">开机自启</div>
 		<div class="v <%= enabled and "ia-ok" or "ia-warn" %>">
 			<span class="ia-dot"></span><%= enabled and "已启用" or "已关闭" %>
+		</div>
+	</div>
+</div>
+
+<div class="ia-card">
+	<div class="ia-card-h">加密连接</div>
+	<div class="ia-card-b">
+		<div class="ia-kv">
+			<span class="k">状态</span>
+			<span class="v <%= tls.enabled and "ia-ok" or "ia-warn" %>">
+				<%= tls.enabled and ("已开启 · 端口 " .. tostring(tls.port or 8444)) or "未开启（当前为明文 HTTP）" %>
+			</span>
+		</div>
+		<div class="ia-kv">
+			<span class="k">证书来源</span>
+			<span class="v"><%= (tls.mode == "custom") and "自有域名证书" or "路由器自动签发" %></span>
+		</div>
+		<% if tls.subject and tls.subject ~= "" then %>
+		<div class="ia-kv"><span class="k">证书主体</span><span class="v"><%= tls.subject %></span></div>
+		<% end %>
+		<% if tls.expire and tls.expire ~= "" then %>
+		<div class="ia-kv"><span class="k">到期时间</span><span class="v"><%= tls.expire %></span></div>
+		<% end %>
+		<% if tls.fp and tls.fp ~= "" then %>
+		<div class="ia-kv"><span class="k">SHA-256</span><span class="v mono"><%= tls.fp %></span></div>
+		<% end %>
+		<div class="ia-tls-acts">
+			<% if tls.enabled then %>
+				<a class="ia-btn ghost" href="<%= tls_url %>?m=off">关闭加密</a>
+			<% else %>
+				<a class="ia-btn" href="<%= tls_url %>?m=on&t=auto">一键开启</a>
+			<% end %>
+		</div>
+		<div class="ia-note">
+			一键开启由路由器自己签发证书，App 首次连接会记住指纹。<br />
+			如果自己有域名和证书，在 App 的「设置 → 加密连接 → 高级」里上传，改走系统信任链。
 		</div>
 	</div>
 </div>

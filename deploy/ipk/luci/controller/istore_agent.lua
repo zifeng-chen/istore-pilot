@@ -28,9 +28,29 @@ function index()
 	-- 不放在菜单里，只给状态卡上的按钮用
 	entry({"admin", "services", "istore_agent", "restart"},
 		call("action_restart")).leaf = true
+
+	-- 加密连接的开关：页面上的按钮直接打到这两个入口
+	entry({"admin", "services", "istore_agent", "tls"},
+		call("action_tls")).leaf = true
 end
 
 function action_restart()
+	luci.sys.call("/etc/init.d/istore-agent restart >/dev/null 2>&1")
+	luci.http.redirect(luci.dispatcher.build_url("admin/services/istore_agent/status"))
+end
+
+-- 加密开关。m=on/off，t=mode(auto|custom)。
+-- 改的是 /etc/istore-agent/config.json，然后重启服务让它生效。
+function action_tls()
+	local m = luci.http.formvalue("m")
+	local t = luci.http.formvalue("t")
+	local cmd = "cd /usr/lib/istore-agent && python3 -m agent.tlscli "
+	if m == "on" or m == "off" then
+		luci.sys.call(cmd .. m .. " >/dev/null 2>&1")
+	end
+	if t == "auto" or t == "custom" then
+		luci.sys.call(cmd .. "mode " .. t .. " >/dev/null 2>&1")
+	end
 	luci.sys.call("/etc/init.d/istore-agent restart >/dev/null 2>&1")
 	luci.http.redirect(luci.dispatcher.build_url("admin/services/istore_agent/status"))
 end
