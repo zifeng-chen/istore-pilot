@@ -9,6 +9,7 @@
     python3 -m agent.tlscli on
     python3 -m agent.tlscli off
     python3 -m agent.tlscli mode auto|custom
+    python3 -m agent.tlscli upload <cert.pem> <key.pem> [域名]
 """
 
 from __future__ import annotations
@@ -51,6 +52,23 @@ def main(argv: list) -> int:
         # 选自定义模式但还没传证书时，先把加密关掉，免得服务起不来
         if want == "custom" and not (tls.get("cert") or tlscert.custom_info().get("present")):
             tls["enabled"] = False
+    elif cmd == "upload":
+        if len(argv) < 4:
+            print(json.dumps({"ok": False, "error": "用法：upload <cert> <key> [域名]"}))  # style-ok
+            return 1
+        try:
+            cert_pem = open(argv[2], encoding="utf-8").read()
+            key_pem = open(argv[3], encoding="utf-8").read()
+        except OSError as exc:
+            print(json.dumps({"ok": False, "error": "读不到文件：%s" % exc}))  # style-ok
+            return 1
+        res = tlscert.save_custom(cert_pem, key_pem)
+        if not res.get("ok"):
+            print(json.dumps(res, ensure_ascii=False))  # style-ok
+            return 1
+        tls["mode"] = "custom"
+        if len(argv) > 4 and argv[4].strip():
+            tls["domain"] = argv[4].strip()
     elif cmd != "status":
         print(json.dumps({"ok": False, "error": "未知命令：%s" % cmd}))  # style-ok 命令行输出
         return 1

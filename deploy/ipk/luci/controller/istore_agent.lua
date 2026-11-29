@@ -44,6 +44,25 @@ end
 function action_tls()
 	local m = luci.http.formvalue("m")
 	local t = luci.http.formvalue("t")
+
+	-- 上传证书：页面把 PEM 贴进两个 textarea，这里落到临时文件再交给 tlscli。
+	-- 用临时文件而不是命令行传文本，是因为证书里换行多，命令行会有长度和转义问题。
+	local cert = luci.http.formvalue("cert")
+	local key  = luci.http.formvalue("key")
+	if cert and key and #cert > 100 and #key > 100 then
+		local domain = luci.http.formvalue("domain") or ""
+		local fp_c = "/tmp/istore-tls-cert.pem"
+		local fp_k = "/tmp/istore-tls-key.pem"
+		local f1 = io.open(fp_c, "w")
+		if f1 then f1:write(cert); f1:close() end
+		local f2 = io.open(fp_k, "w")
+		if f2 then f2:write(key); f2:close() end
+		os.execute("chmod 600 " .. fp_c .. " " .. fp_k)
+		luci.sys.call("cd /usr/lib/istore-agent && python3 -m agent.tlscli upload " ..
+			fp_c .. " " .. fp_k .. " " .. (domain:gsub("[^%w%.%-]", "")) .. " >/tmp/istore-tls.log 2>&1")
+		os.remove(fp_c)
+		os.remove(fp_k)
+	end
 	local cmd = "cd /usr/lib/istore-agent && python3 -m agent.tlscli "
 	if m == "on" or m == "off" then
 		luci.sys.call(cmd .. m .. " >/dev/null 2>&1")

@@ -205,6 +205,15 @@ table.sort(apks, function(a, b) return a.mtime > b.mtime end)
 .ia-kv .mono { font-family:monospace; font-size:12px; }
 .ia-tls-acts { display:flex; gap:8px; margin:10px 0 8px; }
 .ia-note { font-size:12px; opacity:.6; line-height:1.7; }
+.ia-tls-adv { margin-top:10px; border-top:1px solid rgba(127,127,127,.12); padding-top:8px; }
+.ia-tls-adv summary { font-size:12px; cursor:pointer; opacity:.75; }
+.ia-tls-form { margin-top:10px; }
+.ia-fl { display:block; margin-bottom:10px; }
+.ia-fl span { display:block; font-size:11px; opacity:.6; margin-bottom:4px; }
+.ia-fl input, .ia-fl textarea { width:100%; box-sizing:border-box; font-family:monospace;
+	font-size:12px; padding:7px 9px; border:1px solid rgba(127,127,127,.3);
+	border-radius:8px; background:transparent; color:inherit; }
+.ia-fl textarea { resize:vertical; }
 .ia-actions { margin-top:14px; display:flex; gap:8px; flex-wrap:wrap; }
 .ia-btn { display:inline-block; padding:8px 16px; border-radius:8px; background:#0e9f7e;
 	color:#fff !important; text-decoration:none !important; font-size:13px; cursor:pointer; border:none; }
@@ -297,8 +306,34 @@ body.dark .ia-dlg, [data-darkmode="true"] .ia-dlg { background:#1b1d21; color:#e
 		</div>
 		<div class="ia-note">
 			一键开启由路由器自己签发证书，App 首次连接会记住指纹。<br />
-			如果自己有域名和证书，在 App 的「设置 → 加密连接 → 高级」里上传，改走系统信任链。
+			有域名和证书的话用下面的「用自己的证书」，客户端走系统信任链，不用记指纹。
 		</div>
+
+		<details class="ia-tls-adv">
+			<summary>用自己的证书（域名 + Let's Encrypt）</summary>
+			<form method="post" action="<%= tls_url %>" class="ia-tls-form">
+				<label class="ia-fl">
+					<span>域名（证书里包含的名字）</span>
+					<input type="text" name="domain" placeholder="router.example.com"
+						value="<%= tls.domain or "" %>" />
+				</label>
+				<label class="ia-fl">
+					<span>证书（PEM，fullchain 也行）</span>
+					<textarea name="cert" rows="6" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+				</label>
+				<label class="ia-fl">
+					<span>私钥（PEM，不能带密码）</span>
+					<textarea name="key" rows="6" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+				</label>
+				<div class="ia-tls-acts">
+					<button type="submit" class="ia-btn">上传并启用</button>
+				</div>
+				<div class="ia-note">
+					上传前会校验：PEM 格式、私钥无密码、两者成对。任何一项不过都会拒绝并保留旧证书。<br />
+					启用后用 https://域名:8444 访问，记得把 8444 映射到公网（或配 DDNS）。
+				</div>
+			</form>
+		</details>
 	</div>
 </div>
 
