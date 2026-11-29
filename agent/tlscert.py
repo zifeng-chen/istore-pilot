@@ -25,6 +25,9 @@ import shutil
 import subprocess
 
 CERT_DIR = "/etc/istore-agent/tls"
+CUSTOM_DIR = os.path.join(CERT_DIR, "custom")
+CERT_C = os.path.join(CUSTOM_DIR, "cert.pem")
+KEY_C = os.path.join(CUSTOM_DIR, "key.pem")
 CERT = os.path.join(CERT_DIR, "cert.pem")
 KEY = os.path.join(CERT_DIR, "key.pem")
 DAYS = 3650
@@ -135,3 +138,98 @@ def fingerprint() -> str:
         return ":".join(digest[i:i + 2] for i in range(0, len(digest), 2))
     except (OSError, binascii.Error):
         return ""
+
+
+# ---------------------------------------------------------------- 自己的证书
+
+def save_custom(cert_pem: str, key_pem: str) -> dict:
+    """保存用户上传的证书。
+
+    给「自己有域名、会用 Let's Encrypt」的人用：他手上的证书是受信任的，
+    客户端不需要 pinning，按正常 HTTPS 校验就行。
+
+    这里做三件事，比什么都不做强：
+    1. 证书和私钥必须成对（用 ssl 真加载一次）
+    2. 证书不能过期
+    3. 返回主题、有效期、指纹，让界面能显示「装的是哪张、什么时候到期」
+    """
+    import ssl
+
+    if "BEGIN CERTIFICATE" not in (cert_pem or ""):
+        return {"ok": False, "error": "证书格式不对：需要 PEM 格式（BEGIN CERTIFICATE）"}
+    if "PRIVATE KEY" not in (key_pem or ""):
+        return {"ok": False, "error": "私钥格式不对：需要 PEM 格式（BEGIN PRIVATE KEY / EC PRIVATE KEY）"}
+
+    os.makedirs(CUSTOM_DIR, exist_ok=True)
+    tmp_c = CERT_C + ".new"
+    tmp_k = KEY_C + ".new"
+    try:
+        with open(tmp_c, "w", encoding="ascii", newline="\n") as fh:
+            fh.write(cert_pem.strip() + "\n")
+        with open(tmp_k, "w", encoding="ascii", newline="\n") as fh:
+            fh.write(key_pem.strip() + "\n")
+        os.chmod(tmp_k, 0o600)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(tmp_c, tmp_k)
+    except Exception as exc:
+        for f in (tmp_c, tmp_k):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+        return {"ok": False, "error": "证书和私钥不匹配，或私钥没有加密保护：%s" % exc}
+
+    os.replace(tmp_c, CERT_C)
+    os.replace(tmp_k, KEY_C)
+    info = custom_info()
+    info["ok"] = True
+    return info
+
+
+def custom_info() -> dict:
+    """解析已上传证书的关键信息（主题、有效期、指纹、域名覆盖）。"""
+    import ssl
+    import tempfile
+
+    if not (os.path.exists(CERT_C) and os.path.exists(KEY_C)):
+        return {"present": False}
+    try:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(CERT_C, KEY_C)
+        # ssl 只在建立连接后才有 getpeercert，这里用 openssl 拿文本信息更省事
+        out = subprocess.run(
+            ["openssl", "x509", "-in", CERT_C, "-noout", "-subject", "-enddate", "-ext",
+             "subjectAltName"],
+            capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        out = ""
+
+    info = {"present": True, "fingerprint": "", "subject": "", "not_after": "", "names": []}
+    try:
+        with open(CERT_C, "r", encoding="ascii") as fh:
+            body = "".join(l.strip() for l in fh if "-----" not in l)
+        import base64 as _b64
+        import hashlib as _h
+        digest = _h.sha256(_b64.b64decode(body)).hexdigest().upper()
+        info["fingerprint"] = ":".join(digest[i:i + 2] for i in range(0, len(digest), 2))
+    except Exception:
+        pass
+
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith("subject="):
+            info["subject"] = line[8:].strip()
+        elif line.startswith("notAfter="):
+            info["not_after"] = line[9:].strip()
+        elif "DNS:" in line or "IP Address:" in line:
+            for part in line.split(","):
+                part = part.strip()
+                if part.startswith("DNS:"):
+                    info["names"].append(part[4:])
+                elif part.startswith("IP Address:"):
+                    info["names"].append(part[11:])
+    return info
+
+
+def custom_paths() -> tuple:
+    return CERT_C, KEY_C

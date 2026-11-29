@@ -5,7 +5,46 @@
 Agent 默认走 HTTP:8443。令牌与登录口令在链路上是明文，**同网段抓包即可复用令牌**
 （有效期 7 天）。内网自用可以接受；一旦通过公网/反代暴露，必须加密。
 
-### 开关（推荐用这个，不用改配置文件）
+## 两种用户，两条路
+
+| | 小白 | 老鸟 |
+|---|---|---|
+| 要做什么 | 点一下开关 | 上传自己的证书（Let's Encrypt 等） |
+| 证书 | 路由器自己签 | 自己的域名证书 |
+| 客户端校验 | 记住指纹（pinning） | 走系统信任链，**不需要 pinning** |
+| 适合 | 家里用 IP 直连 | 有域名、要做公网访问 |
+
+### 路径 A：一键加密（`mode: auto`）
+
+下面那段「开关」就是这条路，证书由路由器生成，App 记住指纹。
+
+### 路径 B：自己的域名证书（`mode: custom`）
+
+```sh
+# 上传证书与私钥（PEM），顺便记下域名
+POST /api/v1/tls/cert
+{
+  "cert": "-----BEGIN CERTIFICATE-----...",
+  "key":  "-----BEGIN PRIVATE KEY-----...",
+  "domain": "router.example.com"
+}
+# → {"ok":true, "subject":"CN = router.example.com",
+#    "not_after":"Feb 27 04:42:01 2027 GMT", "names":["router.example.com"], ...}
+
+# 用它
+POST /api/v1/tls {"enabled": true, "mode": "custom"}
+```
+
+上传时会做三项检查，不通过直接拒绝：
+
+1. 证书必须是 **PEM** 且含 `BEGIN CERTIFICATE`
+2. 私钥必须**不加密码**（无密码短语，否则开机起不来）
+3. 证书与私钥必须**成对**（用 `ssl.load_cert_chain` 真加载一次）
+
+返回里带 `subject` / `not_after` / `names`，界面可以直接显示「装的是哪张、什么时候过期」。
+`names` 用来判断你填的域名是否被这张证书覆盖。
+
+### 开关（路径 A，不用改配置文件）
 
 加密是**双端口**的，HTTP 永远在，加密单独一个端口，互不影响：
 

@@ -513,14 +513,36 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
 
         try:
-            if path == "/api/v1/tls":
+            if path == "/api/v1/tls/cert":
+                res = tlscert.save_custom(str(body.get("cert", "")), str(body.get("key", "")))
+                if res.get("ok"):
+                    conf = load_cfg()
+                    c = conf.get("tls", {}) or {}
+                    c["mode"] = "custom"
+                    c.setdefault("port", 8444)
+                    if body.get("domain"):
+                        c["domain"] = str(body.get("domain")).strip()
+                    conf["tls"] = c
+                    save_cfg(conf)
+                    if c.get("enabled"):
+                        _tls_stop()
+                        _tls_start(_TLS["host"] or "0.0.0.0")
+                self._json(dict(res, tls_info=_tls_status()))
+            elif path == "/api/v1/tls":
                 conf = load_cfg()
                 c = conf.get("tls", {}) or {}
                 c["enabled"] = bool(body.get("enabled"))
                 c.setdefault("port", 8444)
+                if body.get("mode") in ("auto", "custom"):
+                    c["mode"] = body.get("mode")
+                if body.get("domain"):
+                    c["domain"] = str(body.get("domain")).strip()
                 conf["tls"] = c
                 save_cfg(conf)
                 if c["enabled"]:
+                    # 先停再起：换了证书/模式之后端口还占着，直接 start 会绑不上，
+                    # 表现是「切了模式但证书没变」
+                    _tls_stop()
                     st = _tls_start(_TLS["host"] or "0.0.0.0")
                 else:
                     _tls_stop()
@@ -1114,13 +1136,24 @@ _TLS = {"srv": None, "thread": None, "backend": "", "port": 8444, "host": "0.0.0
 
 
 def _tls_status() -> dict:
-    """当前加密状态，给 App 的开关用。"""
-    return {
+    """当前加密状态，给 App 的开关用。
+
+    两套方案并存：
+      mode=auto    自签证书 + 客户端 pinning（小白，零配置）
+      mode=custom  用户自己的域名证书（老鸟，走系统信任链，不需要 pinning）
+    """
+    c = cfg("tls", {}) or {}
+    mode = c.get("mode") or "auto"
+    st = {
         "enabled": _TLS["srv"] is not None,
         "port": _TLS["port"],
+        "mode": mode,
         "backend": _TLS["backend"],
-        "fingerprint": tlscert.fingerprint() if _TLS["backend"] else "",
+        "fingerprint": _TLS["backend"] and (tlscert.fingerprint() if mode == "auto" else ""),
+        "domain": c.get("domain", ""),
+        "custom": tlscert.custom_info(),
     }
+    return st
 
 
 def _tls_stop() -> None:
@@ -1145,9 +1178,18 @@ def _tls_start(host: str) -> dict:
     """
     import ssl
 
-    backend = tlscert.ensure()
-    if not backend:
-        return _tls_status()
+    mode = (cfg("tls", {}) or {}).get("mode") or "auto"
+    if mode == "custom":
+        cert, key = tlscert.custom_paths()
+        if not (os.path.exists(cert) and os.path.exists(key)):
+            print("[istore-agent] 选了自定义证书，但还没上传", flush=True)
+            return _tls_status()
+        backend = "custom"
+    else:
+        backend = tlscert.ensure()
+        if not backend:
+            return _tls_status()
+        cert, key = tlscert.CERT, tlscert.KEY
     port = int(cfg("tls", {}).get("port", 8444))
     try:
         srv = ThreadingHTTPServer((host, port), Handler)
@@ -1155,7 +1197,7 @@ def _tls_start(host: str) -> dict:
         print(f"[istore-agent] HTTPS 端口 {port} 起不来：{exc}", flush=True)
         return _tls_status()
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(tlscert.CERT, tlscert.KEY)
+    ctx.load_cert_chain(cert, key)
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     srv.daemon_threads = True  # noqa ThreadingHTTPServer 的开关
     th = threading.Thread(target=srv.serve_forever, daemon=True)
