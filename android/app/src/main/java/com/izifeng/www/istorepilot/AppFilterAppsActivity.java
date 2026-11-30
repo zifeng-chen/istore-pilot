@@ -342,7 +342,9 @@ public class AppFilterAppsActivity extends android.app.Activity {
                     }
                 }
                 boolean open = expanded.contains(c.category) || !keyword.isEmpty();
-                h.arrow.setText(open ? "⌄" : "›");
+                h.arrow.setKind(open
+                        ? com.izifeng.www.istorepilot.widget.Glyph.CHEVRON_DOWN
+                        : com.izifeng.www.istorepilot.widget.Glyph.CHEVRON_RIGHT);
                 h.title.setText(c.category + " · " + c.count + " 个");
                 h.picked.setText(picked > 0 ? "已选 " + picked : "");
 
@@ -385,7 +387,7 @@ public class AppFilterAppsActivity extends android.app.Activity {
     }
 
     private static final class HeadHolder extends RecyclerView.ViewHolder {
-        final TextView arrow;
+        final com.izifeng.www.istorepilot.widget.Glyph arrow;
         final TextView title;
         final TextView picked;
         final TextView all;
@@ -393,7 +395,7 @@ public class AppFilterAppsActivity extends android.app.Activity {
         HeadHolder(View v) {
             super(v);
             LinearLayout row = (LinearLayout) v;
-            arrow = (TextView) row.getChildAt(0);
+            arrow = (com.izifeng.www.istorepilot.widget.Glyph) row.getChildAt(0);
             title = (TextView) row.getChildAt(1);
             picked = (TextView) row.getChildAt(2);
             all = (TextView) row.getChildAt(3);
@@ -529,13 +531,15 @@ public class AppFilterAppsActivity extends android.app.Activity {
         row.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 箭头单独占一个方块并居中：和 12sp 的标题同一行也不会有基线差
-        TextView arrow = Ui.text(this, "›", 15f, R.color.text_tertiary);
-        arrow.setIncludeFontPadding(false);
-        arrow.setGravity(Gravity.CENTER);
+        // 用项目自带的 chevron 矢量图标，不用「›」这种字符：
+        // 字符的基线跟字号绑死，和标题永远对不齐；矢量图标是画在 18dp 方块里的
+        com.izifeng.www.istorepilot.widget.Glyph arrow =
+                new com.izifeng.www.istorepilot.widget.Glyph(this);
+        arrow.setKind(com.izifeng.www.istorepilot.widget.Glyph.CHEVRON_RIGHT);
+        arrow.setColor(Ui.color(this, R.color.text_tertiary));
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-                Ui.dp(this, 18), Ui.dp(this, 24));
-        alp.rightMargin = Ui.dp(this, 6);
+                Ui.dp(this, 18), Ui.dp(this, 18));
+        alp.rightMargin = Ui.dp(this, 8);
         row.addView(arrow, alp);
 
         TextView title = Ui.text(this, "", 12f, R.color.text_secondary);
@@ -589,8 +593,9 @@ public class AppFilterAppsActivity extends android.app.Activity {
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
                 Ui.dp(this, 15), Ui.dp(this, 15));
         blp.gravity = Gravity.TOP | Gravity.END;
-        blp.topMargin = Ui.dp(this, 4);
-        blp.rightMargin = Ui.dp(this, 4);
+        // 往里收一点：贴边太外会压到图标圆角，视觉上像挂在外框上
+        blp.topMargin = Ui.dp(this, 2);
+        blp.rightMargin = Ui.dp(this, 8);
         box.addView(badge, blp);
 
         TextView name = Ui.text(this, "", 10.5f, R.color.text_primary);
