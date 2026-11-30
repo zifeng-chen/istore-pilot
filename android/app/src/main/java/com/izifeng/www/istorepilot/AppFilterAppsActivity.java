@@ -47,10 +47,16 @@ public class AppFilterAppsActivity extends android.app.Activity {
     private boolean dirty = false;
 
     private static final class Row {
-        CheckBox box;
+        LinearLayout line;
         int id;
         String name;
     }
+
+    /** 图标缓存：560 个图标约 3MB，够用且不会把内存顶爆 */
+    private static final android.util.LruCache<String, android.graphics.Bitmap> ICONS =
+            new android.util.LruCache<>(160);
+    private static final java.util.concurrent.ExecutorService IO =
+            java.util.concurrent.Executors.newFixedThreadPool(4);
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -205,42 +211,121 @@ public class AppFilterAppsActivity extends android.app.Activity {
         updateCount();
     }
 
+    /**
+     * 一行应用：左侧 40dp 圆角图标，中间名称，右侧勾选圈。
+     *
+     * 不用 CheckBox：系统方框又小又贴左边，560 行堆起来像一张 Excel 表。
+     * 整行可点，命中区域更大，也更容易看清「选了没」。
+     */
     private void addRow(final int id, final String name) {
-        CheckBox cb = new CheckBox(this);
-        cb.setText(name);
-        cb.setTextSize(14f);
-        cb.setTag(name.toLowerCase(java.util.Locale.US));
-        cb.setChecked(selected.contains(id));
-        cb.setButtonTintList(android.content.res.ColorStateList.valueOf(
-                Ui.color(this, R.color.primary)));
-        cb.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
-        cb.setOnCheckedChangeListener((b, checked) -> {
-            if (checked) {
-                selected.add(id);
-            } else {
+        LinearLayout line = Ui.row(this);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setPadding(Ui.dp(this, 4), Ui.dp(this, 7), Ui.dp(this, 4), Ui.dp(this, 7));
+        line.setTag(name.toLowerCase(java.util.Locale.US));
+
+        android.widget.ImageView icon = new android.widget.ImageView(this);
+        icon.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        android.graphics.drawable.GradientDrawable tile = new android.graphics.drawable.GradientDrawable();
+        tile.setCornerRadius(Ui.dp(this, 10));
+        tile.setColor(Ui.color(this, R.color.track));
+        icon.setBackground(tile);
+        icon.setClipToOutline(true);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 36), Ui.dp(this, 36));
+        ilp.rightMargin = Ui.dp(this, 12);
+        line.addView(icon, ilp);
+        loadIcon(id, icon);
+
+        TextView label = Ui.text(this, name, 14.5f, R.color.text_primary);
+        label.setMaxLines(1);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        line.addView(label, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView tick = Ui.text(this, selected.contains(id) ? "✓" : "○",
+                15f, selected.contains(id) ? R.color.primary : R.color.text_tertiary);
+        tick.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 2), 0);
+        line.addView(tick);
+
+        line.setOnClickListener(v -> {
+            if (selected.contains(id)) {
                 selected.remove(id);
+                tick.setText("○");
+                tick.setTextColor(Ui.color(this, R.color.text_tertiary));
+            } else {
+                selected.add(id);
+                tick.setText("✓");
+                tick.setTextColor(Ui.color(this, R.color.primary));
             }
             dirty = true;
             updateCount();
         });
+
         Row r = new Row();
-        r.box = cb;
         r.id = id;
         r.name = name;
+        r.line = line;
         rows.add(r);
-        listBox.addView(cb, new LinearLayout.LayoutParams(
+        listBox.addView(line, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    /** 图标来自路由器（LuCI 的 app_icons），带内存缓存，避免滚动时反复请求 */
+    private void loadIcon(final int id, final android.widget.ImageView view) {
+        final String key = String.valueOf(id);
+        android.graphics.Bitmap hit = ICONS.get(key);
+        if (hit != null) {
+            view.setImageBitmap(hit);
+            return;
+        }
+        IO.execute(() -> {
+            android.graphics.Bitmap bmp = fetchIcon(id);
+            if (bmp == null) {
+                return;
+            }
+            ICONS.put(key, bmp);
+            runOnUiThread(() -> view.setImageBitmap(bmp));
+        });
+    }
+
+    private android.graphics.Bitmap fetchIcon(int id) {
+        java.net.HttpURLConnection conn = null;
+        try {
+            String base = com.izifeng.www.istorepilot.core.Session.base(this);
+            if (com.izifeng.www.istorepilot.core.Tls.enabled(this)) {
+                base = com.izifeng.www.istorepilot.core.Tls.encryptBase(this, base);
+            }
+            java.net.URL url = new java.net.URL(base + "/api/v1/appfilter/icon?id=" + id);
+            conn = (java.net.HttpURLConnection) url.openConnection();
+            if (conn instanceof javax.net.ssl.HttpsURLConnection) {
+                com.izifeng.www.istorepilot.core.Tls.apply(this,
+                        (javax.net.ssl.HttpsURLConnection) conn);
+            }
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(8000);
+            conn.setRequestProperty("Authorization",
+                    "Bearer " + com.izifeng.www.istorepilot.core.Session.token(this));
+            if (conn.getResponseCode() != 200) {
+                return null;
+            }
+            return android.graphics.BitmapFactory.decodeStream(conn.getInputStream());
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
     }
 
     /** 搜索只切可见性，不重建 —— 560 行重建一次要掉帧 */
     private void applyFilter() {
         for (int i = 0; i < listBox.getChildCount(); i++) {
             View v = listBox.getChildAt(i);
-            if (v instanceof CheckBox) {
-                CheckBox cb = (CheckBox) v;
-                Object tag = cb.getTag();
-                String nm = tag instanceof String ? (String) tag : "";
-                cb.setVisibility(keyword.isEmpty() || nm.contains(keyword)
+            Object tag = v.getTag();
+            if (tag instanceof String) {
+                String nm = (String) tag;
+                v.setVisibility(keyword.isEmpty() || nm.contains(keyword)
                         ? View.VISIBLE : View.GONE);
             }
         }

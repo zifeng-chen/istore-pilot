@@ -865,6 +865,18 @@ class Handler(BaseHTTPRequestHandler):
                     query.get("client", [""])[0],
                     query.get("only_blocked", ["0"])[0] in ("1", "true", "yes"),
                     query.get("search", [""])[0]))
+            elif path == "/api/v1/appfilter/icon":
+                try:
+                    aid = int(query.get("id", ["0"])[0])
+                except (TypeError, ValueError):
+                    aid = 0
+                png = appfilter.icon(aid)
+                if not png:
+                    self._send(404, b"", "image/png")
+                else:
+                    # 图标几乎不变，允许客户端缓存一天，减少 560 次重复请求
+                    self._send(200, png, "image/png",
+                               {"Cache-Control": "public, max-age=86400"})
             elif path == "/api/v1/appfilter/apps":
                 self._json(appfilter.apps())
             elif path == "/api/v1/appfilter":

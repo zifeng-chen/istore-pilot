@@ -350,3 +350,27 @@ def set_apps(ids: list) -> dict:
     if back_ids != sorted(clean):
         return {"ok": False, "error": "保存后回读不一致，可能被 oafd 拒绝", "saved": back_ids}
     return {"ok": True, "selected": back_ids, "raw": res if isinstance(res, dict) else {}}
+
+
+ICON_DIR = "/www/luci-static/resources/app_icons"
+
+def icon(app_id: int) -> bytes | None:
+    """取某个应用的 logo（PNG 原图）。没有就返回 None，客户端画文字占位。
+
+    图标是 LuCI 带的静态资源，OAF 装的时候一起进来，这里只是换个出口
+    发给 App —— 属于特征库的一部分，不随安装包分发。
+    """
+    try:
+        aid = int(app_id)
+    except (TypeError, ValueError):
+        return None
+    if aid <= 0:
+        return None
+    path = os.path.join(ICON_DIR, "%d.png" % aid)
+    try:
+        if os.path.getsize(path) > 256 * 1024:
+            return None
+        with open(path, "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
