@@ -81,7 +81,7 @@ public class SecurityFragment extends BaseFragment {
 
     @Override
     protected String title() {
-        return "设备";
+        return "局域网";
     }
 
     @Override

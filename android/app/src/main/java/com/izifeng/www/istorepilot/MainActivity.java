@@ -47,7 +47,7 @@ public class MainActivity extends BaseActivity {
     // 「网络」不再是独立页签：它大部分内容是「看一眼就走」的只读信息，
     // 真正要动手的只有宽带配置和重拨，都收进了概览 →「配置网络」的二级页。
     // 少一个页签，底部栏也从五个挤成一排变成四个能喘气的。
-    private static final String[] TAB_TITLES = {"概览", "设备", "代理", "设置"};
+    private static final String[] TAB_TITLES = {"概览", "局域网", "代理", "设置"};
     private static final int[] TAB_ICONS = {
             R.drawable.ic_nav_overview, R.drawable.ic_nav_devices,
             R.drawable.ic_nav_proxy, R.drawable.ic_nav_settings,
@@ -210,7 +210,7 @@ public class MainActivity extends BaseActivity {
     @NonNull
     private String titleOf(int id) {
         if (id == R.id.nav_devices) {
-            return "设备";
+            return "局域网";
         }
         if (id == R.id.nav_proxy) {
             return "代理";

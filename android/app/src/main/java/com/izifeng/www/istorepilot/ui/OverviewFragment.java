@@ -311,12 +311,13 @@ public class OverviewFragment extends BaseFragment {
         // ---------------------------------------------------------- 7. 网络测速
         Ui.Card spCard = Ui.card(c);
         Ui.CardHead spHead = Ui.cardTitleLive(c, spCard,
-                com.izifeng.www.istorepilot.widget.Glyph.DOWNLOAD_SPEED, "网络测速", "FastNet · Ookla");
+                com.izifeng.www.istorepilot.widget.Glyph.DOWNLOAD_SPEED, "网络测速", "");
         spPill = Ui.pill(c, "可用", R.color.ok);
         spHead.right.addView(spPill);
 
+        spCard.addView(Ui.divider(c));
         LinearLayout spVals = Ui.row(c);
-        spVals.setPadding(Ui.dp(c, 16), Ui.dp(c, 10), Ui.dp(c, 16), 0);
+        spVals.setPadding(Ui.dp(c, 16), Ui.dp(c, 12), Ui.dp(c, 16), 0);
         spDown = (TextView) spMetric(c, spVals, "下行");
         spUp = (TextView) spMetric(c, spVals, "上行");
         spPing = (TextView) spMetric(c, spVals, "延迟");
@@ -331,9 +332,14 @@ public class OverviewFragment extends BaseFragment {
     private TextView spMetric(android.content.Context c, LinearLayout parent,
                               String label) {
         LinearLayout col = Ui.column(c);
+        // 和二级页一致：三块均分，标签与数字都在各自列内居中
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
         TextView num = Ui.num(c, "—", 22, R.color.text_primary);
+        num.setGravity(Gravity.CENTER);
         col.addView(num);
-        col.addView(Ui.text(c, label, 11, R.color.text_secondary));
+        TextView lab = Ui.text(c, label, 11, R.color.text_secondary);
+        lab.setGravity(Gravity.CENTER);
+        col.addView(lab);
         parent.addView(col, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return num;

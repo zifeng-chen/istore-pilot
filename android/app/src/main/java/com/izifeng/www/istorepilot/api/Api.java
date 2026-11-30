@@ -153,7 +153,11 @@ public final class Api {
             try {
                 JSONObject body = new JSONObject();
                 body.put("password", password);
-                JSONObject result = exec(app, Session.normalize(base), "", "POST", "/api/v1/login", body);
+                String b = Session.normalize(base);
+            if (Tls.enabled(app)) {
+                b = Tls.encryptBase(app, b);
+            }
+            JSONObject result = exec(app, b, "", "POST", "/api/v1/login", body);
                 UI.post(() -> cb.onData(result, false));
             } catch (ApiError e) {
                 UI.post(() -> cb.onError(e.getMessage()));
@@ -168,7 +172,11 @@ public final class Api {
         final Context app = c.getApplicationContext();
         POOL.execute(() -> {
             try {
-                JSONObject result = exec(app, Session.normalize(base), "", "GET", "/api/v1/ping", null);
+                String b = Session.normalize(base);
+            if (Tls.enabled(app)) {
+                b = Tls.encryptBase(app, b);
+            }
+            JSONObject result = exec(app, b, "", "GET", "/api/v1/ping", null);
                 UI.post(() -> cb.onData(result, false));
             } catch (ApiError e) {
                 UI.post(() -> cb.onError(e.getMessage()));

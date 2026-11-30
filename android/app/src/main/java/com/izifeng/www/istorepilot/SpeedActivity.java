@@ -53,6 +53,8 @@ public class SpeedActivity extends BaseActivity {
     /** 当前选中的节点在列表里的下标，0 = 自动选择 */
     private int serverSel = 0;
     private boolean running;
+    /** 头部副标题：最近一次测速时间 */
+    private TextView tvSub;
     private int elapsed;
 
     @Override
@@ -92,15 +94,27 @@ public class SpeedActivity extends BaseActivity {
         Ui.Card card = Ui.card(this);
         card.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 16));
 
-        // 标题行右上角放「选择节点」，和其它卡片的 header 结构一致
-        LinearLayout headRight = Ui.header(card, "测速节点", "FastNet · Ookla 节点");
+        // 头部自己拼：Ui.header 拿不到副标题引用，而副标题要随最后一次测速时间变化
+        LinearLayout head = Ui.row(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+        LinearLayout headLeft = Ui.column(this);
+        TextView headTitle = Ui.text(this, "测速节点", 16f, R.color.text_primary);
+        headTitle.setTypeface(android.graphics.Typeface.create("sans-serif-medium",
+                android.graphics.Typeface.NORMAL));
+        headTitle.setIncludeFontPadding(false);
+        headLeft.addView(headTitle);
+        tvSub = Ui.text(this, "还没有测过", 12.5f, R.color.text_secondary);
+        tvSub.setPadding(0, Ui.dp(this, 4), 0, 0);
+        headLeft.addView(tvSub);
+        head.addView(headLeft, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
         TextView pick = Ui.pill(this, "选择", R.color.primary);
         pick.setPadding(Ui.dp(this, 11), Ui.dp(this, 6), Ui.dp(this, 11), Ui.dp(this, 6));
         pick.setOnClickListener(v -> pickServer());
-        headRight.addView(pick);
-        // header 自己不带左右内边距，这里补上
-        View headLine = (LinearLayout) card.getChildAt(card.getChildCount() - 1);
-        headLine.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+        head.addView(pick);
+        card.addView(head);
 
         tvNode = Ui.value(this, "自动选择");
         tvNode.setGravity(Gravity.START);
@@ -125,7 +139,6 @@ public class SpeedActivity extends BaseActivity {
             lp.rightMargin = i < 2 ? Ui.dp(this, 6) : 0;
             bars.addView(holder, lp);
         }
-        bars.setVisibility(View.GONE);
         card.addView(bars);
 
         // 三段状态字：和进度条一一对应，各自居中
@@ -275,18 +288,29 @@ public class SpeedActivity extends BaseActivity {
             tvUp.setText(up > 0 ? String.format(java.util.Locale.US, "%.1f", up) : "—");
         }
 
-        bars.setVisibility(running ? View.VISIBLE : View.GONE);
         btnStart.setText(running ? "测速中… " + (elapsed + 1) + "s" : "开始测速");
         btnStart.setAlpha(running ? 0.55f : 1f);
         btnStart.setEnabled(!running);
 
+        // 三态：待测（没有结果）/ 测速中 / 已完成。
+        // 之前 running=false 时只改提示语、不重绘状态，结果「上行·测速中」一直挂着。
+        boolean hasResult = down > 0 || up > 0 || ping > 0;
+        int phase = running ? PHASE_RUN : (hasResult ? PHASE_DONE : PHASE_IDLE);
+        paintBars(stage, phase);
+        paintStates(stage, phase);
+
         if (running) {
-            paintBars(stage);
-            paintStates(stage);
             tvHint.setText(hint(stage));
             ticker.postDelayed(this::onTick, Api.pollDelay("/api/v1/speedtest/status", POLL_MS));
         } else {
-            tvHint.setText(server.length() > 0 ? "服务器 " + server : "还没有测过");
+            String node = tvNode.getText().toString();
+            if (hasResult && server.length() > 0) {
+                tvHint.setText(node + " · 服务器 " + server);
+            } else if (hasResult) {
+                tvHint.setText(node + " · 已完成");
+            } else {
+                tvHint.setText("还没有测过");
+            }
             if (wasRunning) {
                 loadHistory();
             }
@@ -302,41 +326,64 @@ public class SpeedActivity extends BaseActivity {
         refresh();
     }
 
-    private void paintStates(String stage) {
+    private void paintStates(String stage, int phase) {
         if (stateLabels == null) {
             return;
         }
-        String[] txt = new String[3];
-        int[] color = new int[3];
-        txt[0] = "speedtest".equals(stage) ? "延迟 · 测速中" : "延迟 · 完成";
-        color[0] = "speedtest".equals(stage) ? R.color.primary : R.color.text_tertiary;
-        if ("download".equals(stage)) {
-            txt[1] = "下行 · 测速中";
-            color[1] = R.color.primary;
-        } else if ("upload".equals(stage) || !running) {
-            txt[1] = "下行 · 完成";
-            color[1] = R.color.text_tertiary;
-        } else {
-            txt[1] = "下行 · 等待";
-            color[1] = R.color.text_tertiary;
-        }
-        if ("upload".equals(stage)) {
-            txt[2] = "上行 · 测速中";
-            color[2] = R.color.primary;
-        } else if (!running) {
-            txt[2] = "上行 · 完成";
-            color[2] = R.color.text_tertiary;
-        } else {
-            txt[2] = "上行 · 等待";
-            color[2] = R.color.text_tertiary;
-        }
+        String[] names = {"延迟", "下行", "上行"};
+        int now = "speedtest".equals(stage) ? 0 : ("download".equals(stage) ? 1 : 2);
         for (int i = 0; i < 3; i++) {
-            stateLabels[i].setText(txt[i]);
-            stateLabels[i].setTextColor(Ui.color(this, color[i]));
+            String txt;
+            int color;
+            if (phase == PHASE_IDLE) {
+                txt = names[i] + " · 待测";
+                color = R.color.text_tertiary;
+            } else if (phase == PHASE_DONE) {
+                txt = names[i] + " · 完成";
+                color = R.color.text_tertiary;
+            } else if (i < now) {
+                txt = names[i] + " · 完成";
+                color = R.color.text_tertiary;
+            } else if (i == now) {
+                txt = names[i] + " · 测速中";
+                color = R.color.primary;
+            } else {
+                txt = names[i] + " · 等待";
+                color = R.color.text_tertiary;
+            }
+            stateLabels[i].setText(txt);
+            stateLabels[i].setTextColor(Ui.color(this, color));
         }
     }
 
-    private void paintBars(String stage) {
+    private static final int PHASE_IDLE = 0;
+    private static final int PHASE_RUN = 1;
+    private static final int PHASE_DONE = 2;
+
+    private void paintBars(String stage, int phase) {
+        if (phase == PHASE_IDLE) {
+            // 待测：三条空轨道（灰色），让人知道这里会有三段
+            for (int i = 0; i < bars.getChildCount(); i++) {
+                LinearLayout holder = (LinearLayout) bars.getChildAt(i);
+                holder.removeAllViews();
+                holder.addView(Ui.bar(this, 0f, R.color.primary),
+                        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                                Ui.dp(this, 5)));
+            }
+            return;
+        }
+        if (phase == PHASE_DONE) {
+            // 结束了就别再按 stage 推算：stage 会停在最后一段，
+            // 按它算的话第三条永远是半截
+            for (int i = 0; i < bars.getChildCount(); i++) {
+                LinearLayout holder = (LinearLayout) bars.getChildAt(i);
+                holder.removeAllViews();
+                holder.addView(Ui.bar(this, 1f, R.color.primary),
+                        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                                Ui.dp(this, 5)));
+            }
+            return;
+        }
         float[] pct = new float[3];
         if ("speedtest".equals(stage)) {
             pct[0] = Math.min(0.9f, elapsed * 0.18f);
@@ -345,12 +392,12 @@ public class SpeedActivity extends BaseActivity {
         }
         if ("download".equals(stage)) {
             pct[1] = Math.min(0.95f, Math.max(0f, (elapsed - 3) * 0.09f));
-        } else if ("upload".equals(stage) || !running) {
+        } else if ("upload".equals(stage) || phase == PHASE_DONE) {
             pct[1] = 1f;
         }
         if ("upload".equals(stage)) {
             pct[2] = Math.min(0.95f, Math.max(0f, (elapsed - 12) * 0.09f));
-        } else if (!running) {
+        } else if (phase == PHASE_DONE) {
             pct[2] = 1f;
         }
         for (int i = 0; i < 3 && i < bars.getChildCount(); i++) {
@@ -425,7 +472,34 @@ public class SpeedActivity extends BaseActivity {
         histBox.removeAllViews();
         if (rows == null || rows.length() == 0) {
             histBox.addView(Ui.text(this, "还没有记录", 12, R.color.text_tertiary));
+            if (tvSub != null) {
+                tvSub.setText("还没有测过");
+            }
             return;
+        }
+        JSONObject firstRow = rows.optJSONObject(0);
+        // 结束后的数值只信 history[0]：status 的 up 有时是 0（状态文件先被写回），
+        // 历史里才是真正跑出来的结果
+        if (!running && firstRow != null) {
+            double hp = firstRow.optDouble("ping", 0);
+            double hd = firstRow.optDouble("down", 0);
+            double hu = firstRow.optDouble("up", 0);
+            if (hp > 0) {
+                tvPing.setText(String.valueOf(Math.round(hp)));
+            }
+            if (hd > 0) {
+                tvDown.setText(String.format(java.util.Locale.US, "%.1f", hd));
+            }
+            if (hu > 0) {
+                tvUp.setText(String.format(java.util.Locale.US, "%.1f", hu));
+            }
+        }
+        if (tvSub != null) {
+            JSONObject first = firstRow;
+            long t = first == null ? 0 : first.optLong("time", 0) * 1000L;
+            tvSub.setText(t > 0
+                    ? "最近一次 · " + android.text.format.DateFormat.format("MM-dd HH:mm", t)
+                    : "最近一次");
         }
         // 表头：没有它就只能靠数字大小猜哪列是下行
         LinearLayout head = Ui.row(this);
