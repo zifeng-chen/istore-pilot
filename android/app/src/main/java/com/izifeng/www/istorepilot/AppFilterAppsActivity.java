@@ -523,25 +523,39 @@ public class AppFilterAppsActivity extends android.app.Activity {
     private View headView() {
         LinearLayout row = Ui.row(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 4));
+        row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        // 移动端可点目标至少 48dp；标题行整行可点，高度按规范给足
+        row.setMinimumHeight(Ui.dp(this, 48));
         row.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // 箭头单独占一个方块并居中：和 12sp 的标题同一行也不会有基线差
         TextView arrow = Ui.text(this, "›", 15f, R.color.text_tertiary);
-        arrow.setPadding(0, 0, Ui.dp(this, 6), 0);
-        row.addView(arrow);
+        arrow.setIncludeFontPadding(false);
+        arrow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 18), Ui.dp(this, 24));
+        alp.rightMargin = Ui.dp(this, 6);
+        row.addView(arrow, alp);
 
         TextView title = Ui.text(this, "", 12f, R.color.text_secondary);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setIncludeFontPadding(false);
         row.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView picked = Ui.text(this, "", 11f, R.color.primary);
-        picked.setPadding(0, 0, Ui.dp(this, 10), 0);
+        picked.setPadding(0, 0, Ui.dp(this, 8), 0);
         row.addView(picked);
 
-        TextView all = Ui.text(this, "", 11.5f, R.color.primary);
-        all.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), 0, Ui.dp(this, 2));
+        // 「全选」做成 48dp 高的可点区域，文字本身不放大 —— 视觉不变，手指好点
+        TextView all = Ui.text(this, "", 12f, R.color.primary);
+        all.setGravity(Gravity.CENTER);
+        all.setIncludeFontPadding(false);
+        all.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        all.setMinWidth(Ui.dp(this, 56));
+        all.setMinHeight(Ui.dp(this, 48));
+        all.setBackgroundResource(0);
         row.addView(all);
         return row;
     }
