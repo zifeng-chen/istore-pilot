@@ -1,22 +1,31 @@
 package com.izifeng.www.istorepilot;
 
+import android.graphics.Bitmap;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.izifeng.www.istorepilot.api.Api;
 import com.izifeng.www.istorepilot.api.Cb;
+import com.izifeng.www.istorepilot.core.Session;
+import com.izifeng.www.istorepilot.core.Tls;
 import com.izifeng.www.istorepilot.util.Theme;
 import com.izifeng.www.istorepilot.util.Ui;
 
@@ -26,37 +35,45 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * 选择要过滤的应用。
+ * 选择要过滤的应用：五列格子。
  *
- * 清单和勾选状态都来自路由器（OAF 的 ubus 接口），App 只做「挑 + 存」。
- * 560 个应用按分组建，一次全建好再过滤 —— 用搜索时只切可见性，
- * 不重建视图，输入才跟手。
+ * 560 个应用一次建成一个 LinearLayout 会卡一两秒，所以用 RecyclerView 按需渲染。
+ * 分类标题用 spanSize 占满整行，换来「分组 + 格子」的混合列表。
+ *
+ * 勾选态只画右上角角标：560 个空心圈会变成一片噪点，反而看不出选了哪些。
  */
 public class AppFilterAppsActivity extends android.app.Activity {
 
-    private final List<Row> rows = new ArrayList<>();
-    private final Set<Integer> selected = new LinkedHashSet<>();
-    private LinearLayout listBox;
-    private TextView tvCount;
-    private TextView tvSave;
-    private EditText search;
-    private String keyword = "";
-    private boolean dirty = false;
+    private static final int COLS = 5;
 
-    private static final class Row {
-        LinearLayout line;
+    /** 列表项：要么是分类标题，要么是一个应用 */
+    private static final class Cell {
+        String category;
+        int count;
         int id;
         String name;
+        boolean header;
     }
 
-    /** 图标缓存：560 个图标约 3MB，够用且不会把内存顶爆 */
-    private static final android.util.LruCache<String, android.graphics.Bitmap> ICONS =
-            new android.util.LruCache<>(160);
-    private static final java.util.concurrent.ExecutorService IO =
-            java.util.concurrent.Executors.newFixedThreadPool(4);
+    private final List<Cell> all = new ArrayList<>();
+    private final Set<Integer> selected = new LinkedHashSet<>();
+    private Adapter adapter;
+    private TextView tvCount;
+    private TextView tvSave;
+    private TextView tvEmpty;
+    private String keyword = "";
+    private boolean dirty = false;
+    /** 展开的分类。默认空 = 全部折叠，560 个格子一次铺开会把人吓到 */
+    private final Set<String> expanded = new LinkedHashSet<>();
+
+    private static final LruCache<String, Bitmap> ICONS = new LruCache<>(200);
+    private static final ExecutorService IO = Executors.newFixedThreadPool(4);
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -75,17 +92,16 @@ public class AppFilterAppsActivity extends android.app.Activity {
         bar.setNavigationOnClickListener(v -> finish());
         bar.setBackgroundColor(Ui.color(this, R.color.app_bg));
 
-        LinearLayout root = Ui.column(this);
-        root.setBackgroundColor(Ui.color(this, R.color.app_bg));
-        root.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), 0);
+        LinearLayout body = Ui.column(this);
+        body.setBackgroundColor(Ui.color(this, R.color.app_bg));
+        body.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), 0);
 
-        search = new EditText(this);
+        EditText search = new EditText(this);
         search.setHint("搜索应用");
         search.setSingleLine(true);
         search.setTextSize(14f);
-        search.setBackground(null);
         search.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11));
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(Ui.dp(this, 10));
         bg.setColor(Ui.color(this, R.color.surface));
         search.setBackground(bg);
@@ -96,29 +112,45 @@ public class AppFilterAppsActivity extends android.app.Activity {
 
             @Override
             public void onTextChanged(CharSequence s, int a, int b, int c) {
-                keyword = s.toString().trim().toLowerCase(java.util.Locale.US);
-                applyFilter();
+                keyword = s.toString().trim().toLowerCase(Locale.US);
+                rebuild();
             }
 
             @Override
             public void afterTextChanged(Editable s) {
             }
         });
-        root.addView(search, new LinearLayout.LayoutParams(
+        body.addView(search, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        ScrollView sc = new ScrollView(this);
-        sc.setClipToPadding(false);
-        listBox = Ui.column(this);
-        listBox.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 16));
-        sc.addView(listBox);
+        RecyclerView rv = new RecyclerView(this);
+        rv.setClipToPadding(false);
+        GridLayoutManager glm = new GridLayoutManager(this, COLS);
+        glm.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+            @Override
+            public int getSpanSize(int position) {
+                // 分类标题占满整行，应用各占一格
+                if (adapter == null || position >= adapter.getItemCount()) {
+                    return 1;
+                }
+                return adapter.at(position).header ? COLS : 1;
+            }
+        });
+        rv.setLayoutManager(glm);
+        rv.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 16));
+        adapter = new Adapter();
+        rv.setAdapter(adapter);
 
-        TextView loading = Ui.text(this, "读取中…", 13f, R.color.text_tertiary);
-        loading.setGravity(Gravity.CENTER);
-        loading.setPadding(0, Ui.dp(this, 28), 0, 0);
-        listBox.addView(loading);
+        tvEmpty = Ui.text(this, "读取中…", 13f, R.color.text_tertiary);
+        tvEmpty.setGravity(Gravity.CENTER);
+        tvEmpty.setPadding(0, Ui.dp(this, 28), 0, 0);
 
-        // 底部保存条：只有改了才亮，避免「什么都没改也点保存」
+        FrameLayout listWrap = new FrameLayout(this);
+        listWrap.addView(rv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        listWrap.addView(tvEmpty, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         LinearLayout foot = Ui.row(this);
         foot.setGravity(Gravity.CENTER_VERTICAL);
         foot.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 14));
@@ -136,9 +168,9 @@ public class AppFilterAppsActivity extends android.app.Activity {
         page.setBackgroundColor(Ui.color(this, R.color.app_bg));
         page.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        page.addView(root, new LinearLayout.LayoutParams(
+        page.addView(body, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        page.addView(sc, new LinearLayout.LayoutParams(
+        page.addView(listWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         page.addView(foot, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -152,159 +184,327 @@ public class AppFilterAppsActivity extends android.app.Activity {
                 if (isFinishing()) {
                     return;
                 }
-                render(body);
+                parse(body);
             }
 
             @Override
             public void onError(String message) {
                 if (!isFinishing()) {
-                    listBox.removeAllViews();
-                    listBox.addView(Ui.text(AppFilterAppsActivity.this,
-                            "读取失败：" + message, 13f, R.color.danger));
+                    tvEmpty.setText("读取失败：" + message);
                 }
             }
         });
     }
 
-    private void render(JSONObject body) {
-        listBox.removeAllViews();
-        rows.clear();
-        selected.clear();
-
+    private void parse(JSONObject body) {
         JSONArray sel = body.optJSONArray("selected");
         if (sel != null) {
             for (int i = 0; i < sel.length(); i++) {
                 selected.add(sel.optInt(i));
             }
         }
-
+        all.clear();
         JSONArray cats = body.optJSONArray("categories");
-        if (cats == null || cats.length() == 0) {
-            listBox.addView(Ui.text(this, "这台路由器没有可用的应用清单", 13f, R.color.text_tertiary));
-            updateCount();
-            return;
-        }
-
-        for (int i = 0; i < cats.length(); i++) {
+        for (int i = 0; cats != null && i < cats.length(); i++) {
             JSONObject cat = cats.optJSONObject(i);
             if (cat == null) {
                 continue;
             }
-            TextView head = Ui.text(this, cat.optString("name", "") + " · "
-                    + cat.optJSONArray("apps").length() + " 个", 11.5f, R.color.text_tertiary);
-            head.setPadding(Ui.dp(this, 4), Ui.dp(this, 14), 0, Ui.dp(this, 4));
-            head.setTag("head:" + cat.optString("name", ""));
-            listBox.addView(head);
-
             JSONArray apps = cat.optJSONArray("apps");
-            if (apps == null) {
+            if (apps == null || apps.length() == 0) {
                 continue;
             }
+            Cell head = new Cell();
+            head.header = true;
+            head.category = cat.optString("name", "");
+            head.count = apps.length();
+            all.add(head);
+
             for (int k = 0; k < apps.length(); k++) {
                 JSONObject app = apps.optJSONObject(k);
                 if (app == null) {
                     continue;
                 }
-                addRow(app.optInt("id"), app.optString("name"));
+                Cell c = new Cell();
+                c.id = app.optInt("id");
+                c.name = app.optString("name", "");
+                c.category = head.category;
+                all.add(c);
             }
         }
-        updateCount();
+        if (all.isEmpty()) {
+            tvEmpty.setText("这台路由器没有可用的应用清单");
+            tvEmpty.setVisibility(View.VISIBLE);
+        } else {
+            tvEmpty.setVisibility(View.GONE);
+        }
+        rebuild();
     }
 
     /**
-     * 一行应用：左侧 40dp 圆角图标，中间名称，右侧勾选圈。
+     * 按折叠状态 + 关键词重建可见项。
      *
-     * 不用 CheckBox：系统方框又小又贴左边，560 行堆起来像一张 Excel 表。
-     * 整行可点，命中区域更大，也更容易看清「选了没」。
+     * 分类标题永远显示（它本身就是折叠开关），应用项要两个条件同时满足：
+     * 分组已展开、且（没搜索 或 名字命中）。
      */
-    private void addRow(final int id, final String name) {
-        LinearLayout line = Ui.row(this);
-        line.setGravity(Gravity.CENTER_VERTICAL);
-        line.setPadding(Ui.dp(this, 4), Ui.dp(this, 7), Ui.dp(this, 4), Ui.dp(this, 7));
-        line.setTag(name.toLowerCase(java.util.Locale.US));
-
-        android.widget.ImageView icon = new android.widget.ImageView(this);
-        icon.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-        android.graphics.drawable.GradientDrawable tile = new android.graphics.drawable.GradientDrawable();
-        tile.setCornerRadius(Ui.dp(this, 10));
-        tile.setColor(Ui.color(this, R.color.track));
-        icon.setBackground(tile);
-        icon.setClipToOutline(true);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                Ui.dp(this, 36), Ui.dp(this, 36));
-        ilp.rightMargin = Ui.dp(this, 12);
-        line.addView(icon, ilp);
-        loadIcon(id, icon);
-
-        TextView label = Ui.text(this, name, 14.5f, R.color.text_primary);
-        label.setMaxLines(1);
-        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        line.addView(label, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        final TextView tick = Ui.text(this, selected.contains(id) ? "✓" : "○",
-                15f, selected.contains(id) ? R.color.primary : R.color.text_tertiary);
-        tick.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 2), 0);
-        line.addView(tick);
-
-        line.setOnClickListener(v -> {
-            if (selected.contains(id)) {
-                selected.remove(id);
-                tick.setText("○");
-                tick.setTextColor(Ui.color(this, R.color.text_tertiary));
-            } else {
-                selected.add(id);
-                tick.setText("✓");
-                tick.setTextColor(Ui.color(this, R.color.primary));
-            }
-            dirty = true;
-            updateCount();
-        });
-
-        Row r = new Row();
-        r.id = id;
-        r.name = name;
-        r.line = line;
-        rows.add(r);
-        listBox.addView(line, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-    }
-
-    /** 图标来自路由器（LuCI 的 app_icons），带内存缓存，避免滚动时反复请求 */
-    private void loadIcon(final int id, final android.widget.ImageView view) {
-        final String key = String.valueOf(id);
-        android.graphics.Bitmap hit = ICONS.get(key);
-        if (hit != null) {
-            view.setImageBitmap(hit);
+    private void rebuild() {
+        if (adapter == null) {
             return;
         }
+        List<Cell> shown = new ArrayList<>();
+        for (Cell c : all) {
+            if (c.header) {
+                shown.add(c);
+                continue;
+            }
+            boolean open = keyword.isEmpty() ? expanded.contains(c.category) : true;
+            boolean match = keyword.isEmpty()
+                    || c.name.toLowerCase(Locale.US).contains(keyword);
+            if (open && match) {
+                shown.add(c);
+            }
+        }
+        // 搜索无结果时贴心地不给一堆空标题
+        if (!keyword.isEmpty()) {
+            List<Cell> onlyHeads = new ArrayList<>();
+            List<Cell> keep = new ArrayList<>();
+            Cell last = null;
+            boolean has = false;
+            for (Cell c : shown) {
+                if (c.header) {
+                    if (last != null && has) {
+                        keep.addAll(onlyHeads);
+                    }
+                    onlyHeads.clear();
+                    onlyHeads.add(c);
+                    last = c;
+                    has = false;
+                    continue;
+                }
+                has = true;
+                onlyHeads.add(c);
+            }
+            if (has) {
+                keep.addAll(onlyHeads);
+            }
+            shown = keep;
+        }
+        tvEmpty.setText("没有匹配的应用");
+        tvEmpty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
+        adapter.submit(shown);
+        updateCount();
+    }
+
+    private void updateCount() {
+        tvCount.setText("已选 " + selected.size() + " 个");
+        tvSave.setAlpha(dirty ? 1f : 0.45f);
+    }
+
+    // ---------------------------------------------------------------- 适配器
+
+    private final class Adapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+
+        private final List<Cell> items = new ArrayList<>();
+
+        void submit(List<Cell> list) {
+            items.clear();
+            items.addAll(list);
+            notifyDataSetChanged();
+        }
+
+        Cell at(int pos) {
+            return items.get(pos);
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            return items.get(position).header ? 0 : 1;
+        }
+
+        @NonNull
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            if (viewType == 0) {
+                return new HeadHolder(headView());
+            }
+            return new AppHolder(cellView());
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+            Cell c = items.get(position);
+            if (holder instanceof HeadHolder) {
+                HeadHolder h = (HeadHolder) holder;
+                int picked = 0;
+                for (int i = position + 1; i < items.size() && !items.get(i).header; i++) {
+                    if (selected.contains(items.get(i).id)) {
+                        picked++;
+                    }
+                }
+                boolean open = expanded.contains(c.category) || !keyword.isEmpty();
+                h.arrow.setText(open ? "⌄" : "›");
+                h.title.setText(c.category + " · " + c.count + " 个");
+                h.picked.setText(picked > 0 ? "已选 " + picked : "");
+
+                boolean allOn = picked == c.count;
+                h.all.setText(allOn ? "取消" : "全选");
+                h.all.setVisibility(c.count > 0 ? View.VISIBLE : View.GONE);
+
+                h.itemView.setOnClickListener(v -> {
+                    if (expanded.contains(c.category)) {
+                        expanded.remove(c.category);
+                    } else {
+                        expanded.add(c.category);
+                    }
+                    rebuild();
+                });
+                h.all.setOnClickListener(v -> {
+                    // 该分类下所有应用的 id 都在 all 里，扫一遍即可
+                    for (Cell x : all) {
+                        if (!x.header && c.category.equals(x.category)) {
+                            if (allOn) {
+                                selected.remove(x.id);
+                            } else {
+                                selected.add(x.id);
+                            }
+                        }
+                    }
+                    dirty = true;
+                    expanded.add(c.category);
+                    rebuild();
+                });
+                return;
+            }
+            ((AppHolder) holder).bind(c);
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+    }
+
+    private static final class HeadHolder extends RecyclerView.ViewHolder {
+        final TextView arrow;
+        final TextView title;
+        final TextView picked;
+        final TextView all;
+
+        HeadHolder(View v) {
+            super(v);
+            LinearLayout row = (LinearLayout) v;
+            arrow = (TextView) row.getChildAt(0);
+            title = (TextView) row.getChildAt(1);
+            picked = (TextView) row.getChildAt(2);
+            all = (TextView) row.getChildAt(3);
+        }
+    }
+
+    private final class AppHolder extends RecyclerView.ViewHolder {
+        private final ImageView icon;
+        private final TextView badge;
+        private final TextView name;
+
+        AppHolder(View v) {
+            super(v);
+            FrameLayout box = (FrameLayout) v;
+            icon = (ImageView) box.getChildAt(0);
+            badge = (TextView) box.getChildAt(1);
+            name = (TextView) box.getChildAt(2);
+        }
+
+        void bind(final Cell c) {
+            name.setText(c.name);
+            paintBadge(badge, selected.contains(c.id));
+            icon.setTag(c.id);
+            itemView.setOnClickListener(v -> {
+                int pos = getBindingAdapterPosition();
+                if (pos == RecyclerView.NO_POSITION) {
+                    return;
+                }
+                if (selected.contains(c.id)) {
+                    selected.remove(c.id);
+                } else {
+                    selected.add(c.id);
+                }
+                dirty = true;
+                paintBadge(badge, selected.contains(c.id));
+                int head = headerIndex(pos);
+                if (head >= 0) {
+                    adapter.notifyItemChanged(head);
+                }
+                updateCount();
+            });
+
+            Bitmap hit = ICONS.get(String.valueOf(c.id));
+            if (hit != null) {
+                icon.setImageBitmap(hit);
+                return;
+            }
+            icon.setImageDrawable(null);
+            loadIcon(c.id, icon);
+        }
+    }
+
+    /** 从当前项往上找它所属的分类标题 */
+    /** 已选：绿底白勾；未选：灰色描边空圈。两者都在图标内部，不越界 */
+    private void paintBadge(TextView b, boolean on) {
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        if (on) {
+            dot.setColor(Ui.color(this, R.color.primary));
+            dot.setStroke(Ui.dp(this, 1.5f), Ui.color(this, R.color.on_primary));
+            b.setText("✓");
+            b.setTextColor(Ui.color(this, R.color.on_primary));
+        } else {
+            // 半透明黑底 + 白描边：浅色图标上靠底看得见，深色图标上靠边看得见
+            dot.setColor(0x33000000);
+            dot.setStroke(Ui.dp(this, 1.5f), 0xCCFFFFFF);
+            b.setText("");
+        }
+        b.setBackground(dot);
+    }
+
+    private int headerIndex(int pos) {
+        for (int i = pos - 1; i >= 0; i--) {
+            if (adapter.at(i).header) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void loadIcon(final int id, final ImageView view) {
         IO.execute(() -> {
-            android.graphics.Bitmap bmp = fetchIcon(id);
+            Bitmap bmp = fetchIcon(id);
             if (bmp == null) {
                 return;
             }
-            ICONS.put(key, bmp);
-            runOnUiThread(() -> view.setImageBitmap(bmp));
+            ICONS.put(String.valueOf(id), bmp);
+            runOnUiThread(() -> {
+                Object tag = view.getTag();
+                if (tag instanceof Integer && (Integer) tag == id) {
+                    view.setImageBitmap(bmp);
+                }
+            });
         });
     }
 
-    private android.graphics.Bitmap fetchIcon(int id) {
+    private Bitmap fetchIcon(int id) {
         java.net.HttpURLConnection conn = null;
         try {
-            String base = com.izifeng.www.istorepilot.core.Session.base(this);
-            if (com.izifeng.www.istorepilot.core.Tls.enabled(this)) {
-                base = com.izifeng.www.istorepilot.core.Tls.encryptBase(this, base);
+            String base = Session.base(this);
+            if (Tls.enabled(this)) {
+                base = Tls.encryptBase(this, base);
             }
             java.net.URL url = new java.net.URL(base + "/api/v1/appfilter/icon?id=" + id);
             conn = (java.net.HttpURLConnection) url.openConnection();
             if (conn instanceof javax.net.ssl.HttpsURLConnection) {
-                com.izifeng.www.istorepilot.core.Tls.apply(this,
-                        (javax.net.ssl.HttpsURLConnection) conn);
+                Tls.apply(this, (javax.net.ssl.HttpsURLConnection) conn);
             }
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(8000);
-            conn.setRequestProperty("Authorization",
-                    "Bearer " + com.izifeng.www.istorepilot.core.Session.token(this));
+            conn.setRequestProperty("Authorization", "Bearer " + Session.token(this));
             if (conn.getResponseCode() != 200) {
                 return null;
             }
@@ -318,22 +518,87 @@ public class AppFilterAppsActivity extends android.app.Activity {
         }
     }
 
-    /** 搜索只切可见性，不重建 —— 560 行重建一次要掉帧 */
-    private void applyFilter() {
-        for (int i = 0; i < listBox.getChildCount(); i++) {
-            View v = listBox.getChildAt(i);
-            Object tag = v.getTag();
-            if (tag instanceof String) {
-                String nm = (String) tag;
-                v.setVisibility(keyword.isEmpty() || nm.contains(keyword)
-                        ? View.VISIBLE : View.GONE);
-            }
-        }
+    // ---------------------------------------------------------------- 单元格
+
+    private View headView() {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 4));
+        row.setLayoutParams(new RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView arrow = Ui.text(this, "›", 15f, R.color.text_tertiary);
+        arrow.setPadding(0, 0, Ui.dp(this, 6), 0);
+        row.addView(arrow);
+
+        TextView title = Ui.text(this, "", 12f, R.color.text_secondary);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        row.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView picked = Ui.text(this, "", 11f, R.color.primary);
+        picked.setPadding(0, 0, Ui.dp(this, 10), 0);
+        row.addView(picked);
+
+        TextView all = Ui.text(this, "", 11.5f, R.color.primary);
+        all.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), 0, Ui.dp(this, 2));
+        row.addView(all);
+        return row;
     }
 
-    private void updateCount() {
-        tvCount.setText("已选 " + selected.size() + " 个");
-        tvSave.setAlpha(dirty ? 1f : 0.45f);
+    private View cellView() {
+        FrameLayout box = new FrameLayout(this);
+        box.setLayoutParams(new RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        box.setClickable(true);
+        box.setBackground(ripple());
+
+        ImageView icon = new ImageView(this);
+        icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        GradientDrawable tile = new GradientDrawable();
+        tile.setCornerRadius(Ui.dp(this, 12));
+        tile.setColor(Ui.color(this, R.color.track));
+        icon.setBackground(tile);
+        icon.setClipToOutline(true);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 44), Ui.dp(this, 44));
+        ilp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        ilp.topMargin = Ui.dp(this, 2);
+        box.addView(icon, ilp);
+
+        // 角标压在图标内部右上角，不越出图标边界；
+        // 未选是灰色空圈，已选是绿底白勾 —— 两者都有标记，不用靠"有没有"来判断
+        TextView badge = Ui.text(this, "", 9f, R.color.on_primary);
+        badge.setGravity(Gravity.CENTER);
+        badge.setVisibility(View.VISIBLE);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 15), Ui.dp(this, 15));
+        blp.gravity = Gravity.TOP | Gravity.END;
+        blp.topMargin = Ui.dp(this, 4);
+        blp.rightMargin = Ui.dp(this, 4);
+        box.addView(badge, blp);
+
+        TextView name = Ui.text(this, "", 10.5f, R.color.text_primary);
+        name.setGravity(Gravity.CENTER);
+        name.setMaxLines(1);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.gravity = Gravity.TOP;
+        nlp.topMargin = Ui.dp(this, 50);
+        box.addView(name, nlp);
+        return box;
+    }
+
+    private android.graphics.drawable.Drawable ripple() {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(Ui.dp(this, 12));
+        bg.setColor(android.graphics.Color.TRANSPARENT);
+        return new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(
+                        Ui.color(this, R.color.ripple)), bg, null);
     }
 
     private void save() {
