@@ -916,11 +916,28 @@ public class SecurityFragment extends BaseFragment {
         });
     }
 
+    /** 开关前先确认：它会关掉硬件加速，大流量下整机降速，不该点一下就过去 */
     private void toggleAppFilter() {
         if (afBusy) {
             return;
         }
-        boolean on = !"已开启".equals(String.valueOf(tvAfState.getText()));
+        final boolean on = !"已开启".equals(String.valueOf(tvAfState.getText()));
+        com.izifeng.www.istorepilot.widget.Sheet.Builder box = com.izifeng.www.istorepilot.widget.Sheet
+                .custom(ctx(), on ? "开启应用过滤" : "关闭应用过滤");
+        box.body(on
+                ? "开启后会关闭硬件加速，大流量场景（下载、测速）会明显降速。\n\n"
+                    + "过滤规则来自特征库，完整规则在路由器后台维护。"
+                : "关闭后所有应用都不再被识别和拦截，已设置的限速/断网策略同时失效。");
+        box.primary(on ? "确认开启" : "确认关闭", false,
+                (dialog, which) -> doToggleAppFilter(on));
+        box.cancel("取消");
+        box.show();
+    }
+
+    private void doToggleAppFilter(boolean on) {
+        if (afBusy) {
+            return;
+        }
         afBusy = true;
         JSONObject body = new JSONObject();
         try {

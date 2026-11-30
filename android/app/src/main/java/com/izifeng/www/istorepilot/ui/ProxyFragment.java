@@ -1970,9 +1970,46 @@ public class ProxyFragment extends BaseFragment {
         }
     }
 
+    /** 节点列表的结构指纹：分组名 + 节点名 + 当前选中的是谁 */
+    private String nodesSig = "";
+
+    private static String structSig(JSONObject body) {
+        JSONArray groups = body == null ? null : body.optJSONArray("groups");
+        StringBuilder sb = new StringBuilder();
+        if (groups != null) {
+            for (int i = 0; i < groups.length(); i++) {
+                JSONObject g = groups.optJSONObject(i);
+                if (g == null) {
+                    continue;
+                }
+                sb.append(g.optString("name", "")).append('{');
+                JSONArray items = g.optJSONArray("nodes");
+                if (items != null) {
+                    for (int k = 0; k < items.length(); k++) {
+                        JSONObject n = items.optJSONObject(k);
+                        if (n != null) {
+                            sb.append(n.optString("name", "")).append(',')
+                                    .append(n.optBoolean("current", false) ? 1 : 0).append(';');
+                        }
+                    }
+                }
+                sb.append('}');
+            }
+        }
+        sb.append("|h=").append(body == null ? 0 : body.optInt("hidden", 0));
+        return sb.toString();
+    }
+
     private void renderNodes(JSONObject body) {
         Context c = nodesBox.getContext();
-        nodesBox.removeAllViews();
+        // 结构没变就不重建：这一块每两三秒随状态轮询重画一次，
+        // 订阅名/分组名跟着一起闪，看着像在重新加载
+        String sig = structSig(body);
+        boolean same = sig.equals(nodesSig) && nodesBox.getChildCount() > 0;
+        if (!same) {
+            nodesSig = sig;
+            nodesBox.removeAllViews();
+        }
 
         // 开关状态跟服务端对齐：可能在另一台手机上改过，也可能是 Web 端改的
         hideTimeout = body.optBoolean("hide_timeout", hideTimeout);
@@ -1984,6 +2021,10 @@ public class ProxyFragment extends BaseFragment {
             tvHideNote.setText(!hideTimeout
                     ? "只列测速通过的节点"
                     : (hidden > 0 ? "已隐藏 " + hidden + " 个超时节点" : "当前没有测速超时的节点"));
+        }
+
+        if (same) {
+            return;
         }
 
         JSONArray groups = body.optJSONArray("groups");
