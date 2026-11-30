@@ -39,6 +39,8 @@ public class SpeedActivity extends BaseActivity {
     private final Handler ticker = new Handler(Looper.getMainLooper());
 
     private TextView tvNode;
+    /** 节点基础名：自动选择 / 某个节点短名，服务器名另拼在后面 */
+    private String nodeLabel = "自动选择";
     private TextView tvPing;
     private TextView tvDown;
     private TextView tvUp;
@@ -116,7 +118,7 @@ public class SpeedActivity extends BaseActivity {
         head.addView(pick);
         card.addView(head);
 
-        tvNode = Ui.value(this, "自动选择");
+        tvNode = Ui.value(this, nodeLabel);
         tvNode.setGravity(Gravity.START);
         LinearLayout nodeLine = Ui.row(this);
         nodeLine.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 12));
@@ -161,7 +163,8 @@ public class SpeedActivity extends BaseActivity {
         card.addView(vals);
 
         tvHint = Ui.text(this, "还没有测过", 12, R.color.text_tertiary);
-        tvHint.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), 0);
+        tvHint.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), 0);
+        tvHint.setVisibility(View.GONE);
         card.addView(tvHint);
 
         btnStart = Ui.filled(this, "开始测速", R.color.primary, R.color.on_primary);
@@ -276,6 +279,9 @@ public class SpeedActivity extends BaseActivity {
             elapsed += 0;
         }
 
+        // 节点行显示「自动选择 · Shanghai」：服务器信息只在这里出现一次
+        tvNode.setText(server.length() > 0 ? nodeLabel + " · " + server : nodeLabel);
+
         tvPing.setText(ping > 0 ? String.valueOf(Math.round(ping)) : "—");
         if ("download".equals(stage)) {
             tvDown.setText(String.format(java.util.Locale.US, "%.1f", liveDown));
@@ -300,17 +306,12 @@ public class SpeedActivity extends BaseActivity {
         paintStates(stage, phase);
 
         if (running) {
+            tvHint.setVisibility(View.VISIBLE);
             tvHint.setText(hint(stage));
             ticker.postDelayed(this::onTick, Api.pollDelay("/api/v1/speedtest/status", POLL_MS));
         } else {
-            String node = tvNode.getText().toString();
-            if (hasResult && server.length() > 0) {
-                tvHint.setText(node + " · 服务器 " + server);
-            } else if (hasResult) {
-                tvHint.setText(node + " · 已完成");
-            } else {
-                tvHint.setText("还没有测过");
-            }
+            // 结束/空闲时这一行没有任何新信息（节点已经在上面那行写着），直接收起来
+            tvHint.setVisibility(View.GONE);
             if (wasRunning) {
                 loadHistory();
             }
@@ -573,7 +574,8 @@ public class SpeedActivity extends BaseActivity {
                 names.toArray(new String[0]), selectedIndex(), which -> {
                     serverId = ids.get(which);
                     serverSel = which;
-                    tvNode.setText(which == 0 ? "自动选择" : names.get(which).split(" · ")[0]);
+                    nodeLabel = which == 0 ? "自动选择" : names.get(which).split(" · ")[0];
+                    tvNode.setText(nodeLabel);
                 });
     }
 }

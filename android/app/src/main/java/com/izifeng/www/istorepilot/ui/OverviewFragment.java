@@ -322,6 +322,8 @@ public class OverviewFragment extends BaseFragment {
         spUp = (TextView) spMetric(c, spVals, "上行");
         spPing = (TextView) spMetric(c, spVals, "延迟");
         spCard.addView(spVals);
+        // 数值和下面「打开测速」之间要有一条线，否则两行挤在一起像同一条
+        spCard.addView(Ui.divider(c));
 
         Ui.settingRow(c, spCard, com.izifeng.www.istorepilot.widget.Glyph.DOWNLOAD_SPEED,
                 "打开测速", "测速与历史记录", "", true, false, () -> openSpeed());

@@ -281,7 +281,29 @@ public class SubscriptionActivity extends BaseActivity {
         });
     }
 
+    /** 上一次渲染用的数据指纹：内容没变就不重建，否则每次轮询都整块闪一下 */
+    private String lastSig = "";
+
     private void render(JSONArray items) {
+        StringBuilder sig = new StringBuilder();
+        if (items != null) {
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject it = items.optJSONObject(i);
+                if (it == null) {
+                    continue;
+                }
+                // 只要一眼能看出的字段：名字、条数、更新时间、启用状态
+                sig.append(it.optString("name", "")).append('|')
+                        .append(it.optInt("count", 0)).append('|')
+                        .append(it.optLong("updated", 0)).append('|')
+                        .append(it.optBoolean("enabled", true)).append(';');
+            }
+        }
+        if (sig.toString().equals(lastSig) && listBox.getChildCount() > 0) {
+            // 数据一模一样：保留现有视图，避免「闪一下」
+            return;
+        }
+        lastSig = sig.toString();
         listBox.removeAllViews();
         int n = items == null ? 0 : items.length();
         tvCount.setText(n == 0 ? "" : n + " 条");
