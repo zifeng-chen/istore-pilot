@@ -23,6 +23,8 @@ OAF 的特征库是会员私有授权：禁止分发、禁止公开、禁止集�
 from __future__ import annotations
 
 import io
+import json
+import subprocess
 import os
 import re
 import shutil
@@ -256,3 +258,95 @@ def upgrade(data: bytes, filename: str = "") -> dict:
         "restarted": _running(),
         "filename": filename,
     }
+
+
+# ---------------------------------------------------------------- 应用勾选
+#
+# OAF 的应用清单不在 uci 里，也不在配置文件中 —— 它由 oafd 通过 ubus
+# 暴露（对象名就是 `appfilter`，不是 oaf）。LuCI 页面走的是同一套：
+#   ubus call appfilter class_list      → 分类 + "id,名称,标记"
+#   ubus call appfilter get_app_filter  → {"app_list":[1001,1002]}
+#   ubus call appfilter set_app_filter   ← {"app_list":[...]}
+# 这里直接调 ubus，不经过 LuCI，免得依赖网页端登录态。
+
+
+def _ubus(method: str, payload: dict | None = None) -> dict:
+    """调一次 ubus，返回解析后的 JSON；失败给 empty dict。"""
+    argv = ["ubus", "call", "appfilter", method]
+    if payload is not None:
+        argv.append(json.dumps(payload))
+    try:
+        out = subprocess.run(argv, capture_output=True, text=True, timeout=10).stdout
+        return json.loads(out) if out.strip() else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {}
+
+
+def apps() -> dict:
+    """分类 + 应用清单 + 当前已勾选的 id。
+
+    `class_list` 里每个应用是 "1001,QQ,1" 这种三段式，最后一段是标志位，
+    客户端用不到，这里只留 id 与名称。
+    """
+    if not _installed():
+        return {"ok": False, "error": "路由器未安装应用过滤插件"}
+
+    raw = _ubus("class_list")
+    selected = _ubus("get_app_filter").get("app_list") or []
+    sel = set()
+    for v in selected:
+        try:
+            sel.add(int(v))
+        except (TypeError, ValueError):
+            pass
+
+    cats = []
+    total = 0
+    for c in raw.get("class_list") or []:
+        name = c.get("name", "")
+        items = []
+        for line in c.get("app_list") or []:
+            parts = str(line).split(",")
+            if len(parts) < 2:
+                continue
+            try:
+                aid = int(parts[0])
+            except ValueError:
+                continue
+            items.append({"id": aid, "name": parts[1]})
+        if items:
+            total += len(items)
+            cats.append({"name": name, "apps": items})
+
+    return {
+        "ok": True,
+        "total": total,
+        "categories": cats,
+        "selected": sorted(sel),
+        # 一个都没选 = 不针对任何应用分流，等于这个功能没生效
+        "note": "勾选的应用会按规则分流；全不选等于不限制任何应用",
+    }
+
+
+def set_apps(ids: list) -> dict:
+    """保存勾选。ids 传空列表 = 清空。"""
+    if not _installed():
+        return {"ok": False, "error": "路由器未安装应用过滤插件"}
+
+    clean = []
+    for v in ids or []:
+        try:
+            clean.append(int(v))
+        except (TypeError, ValueError):
+            continue
+
+    res = _ubus("set_app_filter", {"app_list": clean})
+    # oafd 对成功/失败都可能返回空对象，这里以「回读是否一致」为准
+    back = _ubus("get_app_filter").get("app_list") or []
+    try:
+        back_ids = sorted(int(x) for x in back)
+    except (TypeError, ValueError):
+        back_ids = []
+    if back_ids != sorted(clean):
+        return {"ok": False, "error": "保存后回读不一致，可能被 oafd 拒绝", "saved": back_ids}
+    return {"ok": True, "selected": back_ids, "raw": res if isinstance(res, dict) else {}}

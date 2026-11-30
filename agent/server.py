@@ -554,6 +554,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(speedtest.install())
             elif path == "/api/v1/speedtest/service":
                 self._json(speedtest.start_service())
+            elif path == "/api/v1/appfilter/apps":
+                items = body.get("apps")
+                if not isinstance(items, list):
+                    items = []
+                self._json(appfilter.set_apps(items))
             elif path == "/api/v1/appfilter/toggle":
                 self._json(appfilter.set_enable(bool(body.get("enable"))))
             elif path == "/api/v1/clash/mode":
@@ -860,6 +865,8 @@ class Handler(BaseHTTPRequestHandler):
                     query.get("client", [""])[0],
                     query.get("only_blocked", ["0"])[0] in ("1", "true", "yes"),
                     query.get("search", [""])[0]))
+            elif path == "/api/v1/appfilter/apps":
+                self._json(appfilter.apps())
             elif path == "/api/v1/appfilter":
                 self._json(cached("appfilter", 5.0, appfilter.status))
             elif path == "/api/v1/clash":

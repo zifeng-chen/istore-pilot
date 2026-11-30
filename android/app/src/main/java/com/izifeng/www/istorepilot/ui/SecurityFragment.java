@@ -78,6 +78,7 @@ public class SecurityFragment extends BaseFragment {
 
     // ---- 应用过滤（OAF）：和鸿蒙一致，放在局域网页最底部
     private TextView tvAfState;
+    private TextView tvAfApps;
     private TextView tvAfFeature;
     private boolean afBusy = false;
     private boolean pickingFeature = false;
@@ -870,6 +871,10 @@ public class SecurityFragment extends BaseFragment {
         tvAfState = Ui.settingRow(c, af, com.izifeng.www.istorepilot.widget.Glyph.POWER,
                 "开启应用过滤", "会关闭硬件加速，大流量降速", "—", true, false,
                 () -> toggleAppFilter());
+        tvAfApps = Ui.settingRow(c, af, com.izifeng.www.istorepilot.widget.Glyph.APP_TRAFFIC,
+                "选择应用", "勾选哪些应用参与过滤", "—", false, false,
+                () -> startActivity(new android.content.Intent(ctx(),
+                        com.izifeng.www.istorepilot.AppFilterAppsActivity.class)));
         tvAfFeature = Ui.settingRow(c, af, com.izifeng.www.istorepilot.widget.Glyph.DEVICE_INFO,
                 "特征库", "点一下选 .bin 文件上传", "—", false, false,
                 () -> {
@@ -899,6 +904,19 @@ public class SecurityFragment extends BaseFragment {
                     return;
                 }
                 tvAfState.setText(d.optBoolean("enabled") ? "已开启" : "已关闭");
+                if (tvAfApps != null) {
+                    tvAfApps.setText("加载中");
+                    Api.getFresh(ctx(), "/api/v1/appfilter/apps", new Cb() {
+                        @Override
+                        public void onData(JSONObject a, boolean cache) {
+                            int n = a.optJSONArray("selected") == null
+                                    ? 0 : a.optJSONArray("selected").length();
+                            if (tvAfApps != null) {
+                                tvAfApps.setText(n > 0 ? ("已选 " + n + " 个") : "未选择");
+                            }
+                        }
+                    });
+                }
                 JSONObject f = d.optJSONObject("feature");
                 if (f != null) {
                     String v = f.optString("version", "");
