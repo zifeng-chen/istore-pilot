@@ -342,6 +342,8 @@ public class AppFilterAppsActivity extends android.app.Activity {
                     }
                 }
                 boolean open = expanded.contains(c.category) || !keyword.isEmpty();
+                h.tile.setText(c.category.isEmpty() ? "·" : c.category.substring(0, 1));
+                h.itemView.setBackground(capsule(open));
                 h.arrow.setKind(open
                         ? com.izifeng.www.istorepilot.widget.Glyph.CHEVRON_DOWN
                         : com.izifeng.www.istorepilot.widget.Glyph.CHEVRON_RIGHT);
@@ -387,18 +389,20 @@ public class AppFilterAppsActivity extends android.app.Activity {
     }
 
     private static final class HeadHolder extends RecyclerView.ViewHolder {
-        final com.izifeng.www.istorepilot.widget.Glyph arrow;
+        final TextView tile;
         final TextView title;
         final TextView picked;
         final TextView all;
+        final com.izifeng.www.istorepilot.widget.Glyph arrow;
 
         HeadHolder(View v) {
             super(v);
             LinearLayout row = (LinearLayout) v;
-            arrow = (com.izifeng.www.istorepilot.widget.Glyph) row.getChildAt(0);
+            tile = (TextView) row.getChildAt(0);
             title = (TextView) row.getChildAt(1);
             picked = (TextView) row.getChildAt(2);
             all = (TextView) row.getChildAt(3);
+            arrow = (com.izifeng.www.istorepilot.widget.Glyph) row.getChildAt(4);
         }
     }
 
@@ -522,46 +526,83 @@ public class AppFilterAppsActivity extends android.app.Activity {
 
     // ---------------------------------------------------------------- 单元格
 
+    /**
+     * 分类行：浅色胶囊（方案 A）+ 左侧分类首字色块（方案 B）。
+     *
+     * 胶囊让整行看起来是「可点的按钮」；首字方块给每类一个视觉锚点；
+     * 展开时胶囊换成主色淡底 + 描边，不用看箭头也知道哪组是开着的。
+     */
     private View headView() {
-        LinearLayout row = Ui.row(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        // 移动端可点目标至少 48dp；标题行整行可点，高度按规范给足
-        row.setMinimumHeight(Ui.dp(this, 48));
-        row.setLayoutParams(new RecyclerView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout cap = Ui.row(this);
+        cap.setGravity(Gravity.CENTER_VERTICAL);
+        cap.setMinimumHeight(Ui.dp(this, 48));
+        cap.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        cap.setLayoutParams(lp);
 
-        // 用项目自带的 chevron 矢量图标，不用「›」这种字符：
-        // 字符的基线跟字号绑死，和标题永远对不齐；矢量图标是画在 18dp 方块里的
+        // 首字色块：26dp 圆角 8dp，主色 12% 底
+        TextView tile = Ui.text(this, "", 11.5f, R.color.primary);
+        tile.setGravity(Gravity.CENTER);
+        GradientDrawable tb = new GradientDrawable();
+        tb.setCornerRadius(Ui.dp(this, 8));
+        tb.setColor(soft(R.color.primary, 0.12f));
+        tile.setBackground(tb);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 26), Ui.dp(this, 26));
+        tlp.rightMargin = Ui.dp(this, 10);
+        cap.addView(tile, tlp);
+
+        TextView title = Ui.text(this, "", 13f, R.color.text_primary);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setIncludeFontPadding(false);
+        cap.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView picked = Ui.text(this, "", 11f, R.color.primary);
+        picked.setPadding(0, 0, Ui.dp(this, 8), 0);
+        cap.addView(picked);
+
+        // 「全选」48dp 高的热区，文字仍 12sp
+        TextView all = Ui.text(this, "", 12f, R.color.primary);
+        all.setGravity(Gravity.CENTER);
+        all.setIncludeFontPadding(false);
+        all.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+        all.setMinWidth(Ui.dp(this, 52));
+        all.setMinHeight(Ui.dp(this, 48));
+        cap.addView(all);
+
         com.izifeng.www.istorepilot.widget.Glyph arrow =
                 new com.izifeng.www.istorepilot.widget.Glyph(this);
         arrow.setKind(com.izifeng.www.istorepilot.widget.Glyph.CHEVRON_RIGHT);
         arrow.setColor(Ui.color(this, R.color.text_tertiary));
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-                Ui.dp(this, 18), Ui.dp(this, 18));
-        alp.rightMargin = Ui.dp(this, 8);
-        row.addView(arrow, alp);
+                Ui.dp(this, 16), Ui.dp(this, 16));
+        alp.leftMargin = Ui.dp(this, 4);
+        cap.addView(arrow, alp);
+        return cap;
+    }
 
-        TextView title = Ui.text(this, "", 12f, R.color.text_secondary);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        title.setIncludeFontPadding(false);
-        row.addView(title, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    /** 胶囊底：折叠时浅灰，展开时主色淡底 + 1px 描边 */
+    /** 取主题色加透明度，返回可直接给 Drawable 的 argb */
+    private int soft(int colorRes, float alpha) {
+        int base = Ui.color(this, colorRes);
+        return android.graphics.Color.argb((int) (alpha * 255),
+                android.graphics.Color.red(base), android.graphics.Color.green(base),
+                android.graphics.Color.blue(base));
+    }
 
-        TextView picked = Ui.text(this, "", 11f, R.color.primary);
-        picked.setPadding(0, 0, Ui.dp(this, 8), 0);
-        row.addView(picked);
-
-        // 「全选」做成 48dp 高的可点区域，文字本身不放大 —— 视觉不变，手指好点
-        TextView all = Ui.text(this, "", 12f, R.color.primary);
-        all.setGravity(Gravity.CENTER);
-        all.setIncludeFontPadding(false);
-        all.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
-        all.setMinWidth(Ui.dp(this, 56));
-        all.setMinHeight(Ui.dp(this, 48));
-        all.setBackgroundResource(0);
-        row.addView(all);
-        return row;
+    private GradientDrawable capsule(boolean open) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(Ui.dp(this, 14));
+        if (open) {
+            bg.setColor(soft(R.color.primary, 0.07f));
+            bg.setStroke(Math.max(1, Ui.dp(this, 1)), soft(R.color.primary, 0.35f));
+        } else {
+            bg.setColor(Ui.color(this, R.color.surface));
+        }
+        return bg;
     }
 
     private View cellView() {
@@ -594,8 +635,8 @@ public class AppFilterAppsActivity extends android.app.Activity {
                 Ui.dp(this, 15), Ui.dp(this, 15));
         blp.gravity = Gravity.TOP | Gravity.END;
         // 往里收一点：贴边太外会压到图标圆角，视觉上像挂在外框上
-        blp.topMargin = Ui.dp(this, 2);
-        blp.rightMargin = Ui.dp(this, 8);
+        blp.topMargin = Ui.dp(this, 1);
+        blp.rightMargin = Ui.dp(this, 10);
         box.addView(badge, blp);
 
         TextView name = Ui.text(this, "", 10.5f, R.color.text_primary);
