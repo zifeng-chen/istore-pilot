@@ -9,6 +9,7 @@
     "pages/SubscriptionPage",
     "pages/AgreementPage",
     "pages/PackageUpdatePage",
-    "pages/SpeedPage"
+    "pages/SpeedPage",
+    "pages/AppFilterAppsPage"
   ]
 }

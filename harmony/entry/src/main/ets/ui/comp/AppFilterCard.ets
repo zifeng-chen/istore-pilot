@@ -11,15 +11,17 @@
  * 特征库是 2 MB 的 tar.gz，Http.send 只发字符串。用 extraData 传 ArrayBuffer
  * 才能避免 base64 膨胀（2 MB → 2.7 MB，路由器内存吃不消）。
  */
+import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
-import { CardTitle, Note, RowCard } from '../Comp';
+import { CardTitle, GlyphIcon, Note, RowCard } from '../Comp';
 import { Glyph } from './Icons';
 import { T, Pal } from '../Theme';
 import { Http } from '../../api/Http';
 import { Session } from '../../core/Session';
+import { J } from '../../core/Json';
 import { Demo } from '../../core/Demo';
 
 interface FeatureInfo {
@@ -68,10 +70,28 @@ export struct AppFilterCard {
   @Local version: string = '';
   @Local rules: number = 0;
   @Local apps: number = 0;
+  /** 已勾选的应用数（从 /api/v1/appfilter/apps 读） */
+  @Local pickedCount: number = 0;
   @Local err: string = '';
 
   aboutToAppear(): void {
     this.load();
+    this.loadApps();
+  }
+
+  /** 只为了卡片上那句「已选 N 个」；失败就留空，不打扰主流程 */
+  async loadApps(): Promise<void> {
+    if (Demo.isOn()) {
+      this.pickedCount = 0;
+      return;
+    }
+    const res = await Http.send(Session.base(), Session.token(), 'GET',
+      '/api/v1/appfilter/apps', '');
+    if (!res.ok) {
+      return;
+    }
+    const d: J = J.parse(res.body);
+    this.pickedCount = d.arr('selected').length;
   }
 
   /** 读一次状态。演示模式直接显示「不可用」，不去打扰假数据。 */
@@ -218,6 +238,28 @@ export struct AppFilterCard {
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 4, bottom: 10 });
+
+        Divider().color($r('app.color.divider')).margin({ left: 16, right: 16 });
+
+        Row() {
+          Column() {
+            Text('选择应用').fontSize(T.fs(T.F_BODY)).fontColor($r('app.color.text_primary'));
+            Text(this.pickedCount > 0
+              ? '已选 ' + this.pickedCount.toString() + ' 个'
+              : '勾选哪些应用参与过滤')
+              .fontSize(T.fs(T.F_TINY)).fontColor($r('app.color.text_tertiary')).margin({ top: 2 });
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1);
+
+          GlyphIcon({ kind: Glyph.CHEVRON_RIGHT, side: 18, color: Pal.textTertiary() });
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        .onClick(() => {
+          router.pushUrl({ url: 'pages/AppFilterAppsPage' }).then(() => {
+            // 返回时刷新一次已选数量
+            this.loadApps();
+          });
+        });
 
         Divider().color($r('app.color.divider')).margin({ left: 16, right: 16 });
 
