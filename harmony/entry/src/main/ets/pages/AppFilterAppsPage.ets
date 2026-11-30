@@ -1,11 +1,22 @@
 import { router } from '@kit.ArkUI';
 import { promptAction } from '@kit.ArkUI';
+import { image } from '@kit.ImageKit';
 import { Api, ApiResult } from '../api/Api';
+import { Http, HttpBlob } from '../api/Http';
+import { Session } from '../core/Session';
 import { J } from '../core/Json';
 import { UI } from '../core/UIState';
 import { Pal, T } from '../ui/Theme';
 import { GlyphIcon } from '../ui/Comp';
 import { Glyph } from '../ui/comp/Icons';
+
+/**
+ * 图标缓存：跨页面进出都留着，不然从详情页回来要重新拉一遍。
+ * key 是特征库里的应用 id，同一台路由器上稳定。
+ */
+const ICON_CACHE: Map<number, image.PixelMap> = new Map();
+/** 同一张图不重复请求（快速展开/折叠会撞上） */
+const ICON_BUSY: Set<number> = new Set();
 
 /** 一个可勾选的应用 */
 interface AppItem {
@@ -39,10 +50,74 @@ struct AppFilterAppsPage {
   @Local err: string = '';
   @Local dirty: boolean = false;
   @Local topPad: number = 24;
+  /** 已拿到的图标。整体替换（而不是 set）才能让 V2 感知到变化 */
+  @Local icons: Map<number, image.PixelMap> = new Map();
 
   aboutToAppear(): void {
     this.topPad = UI.safeTop > 0 ? UI.safeTop + 2 : 24;
+    if (ICON_CACHE.size > 0) {
+      this.icons = new Map(ICON_CACHE);
+    }
     this.load();
+  }
+
+  /**
+   * 给一屏应用拉图标。
+   *
+   * 一次并发 4 个：路由器是 x86 小机器，几十个并发压上去会把它拖慢，
+   * 串行又要等太久（游戏分类 118 个）。失败就保持首字占位，不重试 ——
+   * 图标缺一个不影响勾选。
+   */
+  private async loadIcons(apps: AppItem[]): Promise<void> {
+    const queue: AppItem[] = [];
+    for (let i = 0; i < apps.length; i++) {
+      const a: AppItem = apps[i];
+      if (!this.icons.has(a.id) && !ICON_BUSY.has(a.id) && !ICON_CACHE.has(a.id)) {
+        queue.push(a);
+      }
+    }
+    if (queue.length === 0) {
+      return;
+    }
+    const base: string = Session.base();
+    const token: string = Session.token();
+
+    let cursor: number = 0;
+    const worker = async (): Promise<void> => {
+      while (cursor < queue.length) {
+        const a: AppItem = queue[cursor];
+        cursor++;
+        if (ICON_BUSY.has(a.id)) {
+          continue;
+        }
+        ICON_BUSY.add(a.id);
+        try {
+          const r: HttpBlob = await Http.getBytes(base, token, '/api/v1/appfilter/icon?id=' + a.id);
+          if (!r.ok || r.data === null) {
+            continue;
+          }
+          const src: image.ImageSource = image.createImageSource(r.data);
+          const pm: image.PixelMap = await src.createPixelMap();
+          await src.release();
+          ICON_CACHE.set(a.id, pm);
+          const next: Map<number, image.PixelMap> = new Map(this.icons);
+          next.set(a.id, pm);
+          this.icons = next;
+        } catch (e) {
+          // 图标拉不到就保持首字占位
+        } finally {
+          ICON_BUSY.delete(a.id);
+        }
+      }
+    };
+
+    const ws: Promise<void>[] = [];
+    for (let i = 0; i < 4 && i < queue.length; i++) {
+      ws.push(worker());
+    }
+    for (let i = 0; i < ws.length; i++) {
+      await ws[i];
+    }
   }
 
   private ctx(): Context {
@@ -136,6 +211,7 @@ struct AppFilterAppsPage {
       }
       e.push(cat.name);
       this.expanded = e;
+      this.ensureIcons(cat.name);
     }
   }
 
@@ -152,8 +228,19 @@ struct AppFilterAppsPage {
     }
     if (next.length === this.expanded.length) {
       next.push(name);
+      this.ensureIcons(name);
     }
     this.expanded = next;
+  }
+
+  /** 某个分类要显示了，才去拉它的图标（折叠着的时候一个请求都不发） */
+  private ensureIcons(name: string): void {
+    for (let i = 0; i < this.cats.length; i++) {
+      if (this.cats[i].name === name) {
+        this.loadIcons(this.cats[i].apps);
+        return;
+      }
+    }
   }
 
   private shown(cat: AppCat): AppItem[] {
@@ -240,26 +327,46 @@ struct AppFilterAppsPage {
   @Builder
   appCell(app: AppItem) {
     Column() {
-      Stack({ alignContent: Alignment.TopEnd }) {
-        // 图标暂用应用名首字：鸿蒙 Image 不能给网络请求加 Authorization 头，
-        // 拉 icon 得先下载再转 PixelMap，留到下一版补
-        Text(app.name.length > 0 ? app.name.substring(0, 1) : '·')
-          .fontSize(T.fs(T.F_BODY))
-          .fontColor(Pal.primary())
-          .width(44)
-          .height(44)
-          .textAlign(TextAlign.Center)
-          .borderRadius(12)
-          .backgroundColor(Pal.alpha(Pal.primary(), 0.1))
-        Column()
-          .width(15)
-          .height(15)
-          .borderRadius(8)
-          .margin({ top: 1, right: 10 })
-          .backgroundColor(this.has(app.id) ? Pal.primary() : Pal.alpha('#FFFFFF', 0.55))
-          .border({ width: 1.5, color: Color.White })
+      Stack() {
+        // 真图标从 agent 拉（带 Authorization 的 GET → PixelMap）；还没到就用应用名首字占位
+        if (this.icons.has(app.id)) {
+          Image(this.icons.get(app.id) as image.PixelMap)
+            .width(44)
+            .height(44)
+            .borderRadius(12)
+            .objectFit(ImageFit.Contain)
+            .draggable(false)
+        } else {
+          Text(app.name.length > 0 ? app.name.substring(0, 1) : '·')
+            .fontSize(T.fs(T.F_BODY))
+            .fontColor(Pal.primary())
+            .width(44)
+            .height(44)
+            .textAlign(TextAlign.Center)
+            .borderRadius(12)
+            .backgroundColor(Pal.alpha(Pal.primary(), 0.1))
+        }
+        // 角标用绝对定位钉在右上角，并各向外溢出 2vp —— 骑在图标边角上，
+        // 而不是缩在图标里面。Stack 的 alignContent + margin 在宽屏上会被
+        // 算成「居中偏移」，角标会跑到图标中间去（v0.4.6-beta002 实测）。
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width(15)
+            .height(15)
+            .borderRadius(8)
+            .backgroundColor(this.has(app.id) ? Pal.primary() : Pal.alpha('#000000', 0.22))
+            .border({ width: 1.5, color: Color.White })
+          // 勾只画在已选态；未选就是空心圈
+          if (this.has(app.id)) {
+            GlyphIcon({ kind: Glyph.CHECK, side: 9, color: '#FFFFFF' })
+          }
+        }
+        .width(15)
+        .height(15)
+        .position({ x: 31, y: -2 })
       }
       .width(44)
+      .height(44)
 
       Text(app.name)
         .fontSize(T.fs(T.F_TINY))
@@ -304,6 +411,12 @@ struct AppFilterAppsPage {
         .margin({ left: 16, right: 16, bottom: 8 })
         .onChange((v: string) => {
           this.keyword = v;
+          // 搜索会把所有命中的分类直接摊开，图标也跟着要
+          if (v.length > 0) {
+            for (let i = 0; i < this.cats.length; i++) {
+              this.loadIcons(this.shown(this.cats[i]));
+            }
+          }
         })
 
       if (this.loading) {

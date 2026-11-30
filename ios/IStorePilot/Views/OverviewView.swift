@@ -93,7 +93,7 @@ struct OverviewView: View {
                     .foregroundStyle(C.textSecondary)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .center)
+        .frame(maxWidth: .infinity, alignment: align)
     }
 
     private func loadSpeed() async {
@@ -211,9 +211,9 @@ struct OverviewView: View {
                     .padding(.bottom, 10)
 
                 HStack(spacing: 0) {
-                    rateBlock(icon: "download", label: "当前下载", text: F.rate(up))
-                    rateBlock(icon: "upload", label: "当前上传", text: F.rate(down))
-                    rateBlock(icon: "devices", label: "在线设备", text: "\(onlineCount)")
+                    rateBlock(icon: "download", label: "当前下行", text: F.rate(up), align: .leading)
+                    rateBlock(icon: "upload", label: "当前上行", text: F.rate(down), align: .center)
+                    rateBlock(icon: "devices", label: "在线设备", text: "\(onlineCount)", align: .trailing)
                 }
 
                 // 趋势图直接长在 hero 里，与安卓一致：网快不快是同一件事，
@@ -248,8 +248,10 @@ struct OverviewView: View {
     ///
     /// 原来是「图标 | 标签/数值」两列并排，370pt 的机器上每栏只剩 60pt 给数字，
     /// 「147.2 KB/s」必然折行或被截成「147.2 K…」。数值独占一行后就够放了。
-    private func rateBlock(icon: String, label: String, text: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    /// hero 卡上的一栏：图标 + 标签一行、数值一行。align 决定这一栏内部怎么对齐
+    private func rateBlock(icon: String, label: String, text: String,
+                           align: Alignment = .center) -> some View {
+        VStack(alignment: hAlign(align), spacing: 4) {
             HStack(spacing: 6) {
                 LineIcon(name: icon, size: 12, color: C.heroFg.opacity(0.9), weight: 2.2)
                     .frame(width: 20, height: 20)
@@ -266,8 +268,16 @@ struct OverviewView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 2)
+        .frame(maxWidth: .infinity, alignment: align)
+    }
+
+    /// VStack 用 HorizontalAlignment，frame 用 Alignment，这里做一次映射
+    private func hAlign(_ a: Alignment) -> HorizontalAlignment {
+        switch a {
+        case .leading: return .leading
+        case .trailing: return .trailing
+        default: return .center
+        }
     }
 
     private var onlineCount: Int {

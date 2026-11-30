@@ -9,6 +9,13 @@ export interface HttpResult {
   error: string;
 }
 
+/** 二进制结果（应用图标） */
+export interface HttpBlob {
+  ok: boolean;
+  data: ArrayBuffer | null;
+  error: string;
+}
+
 /**
  * 极简 HTTP 客户端。
  *
@@ -74,6 +81,48 @@ export class Http {
     } catch (e) {
       const err = e as BusinessError;
       return { ok: false, code: -1, body: '', error: err.message ?? '网络异常' };
+    } finally {
+      req.destroy();
+    }
+  }
+
+  /**
+   * 拉二进制（应用图标 PNG）。
+   *
+   * 鸿蒙的 Image 组件不能给网络请求挂 Authorization 头，只能自己取字节再转
+   * PixelMap —— 走的就是这个方法，不用 send() 是因为它按字符串解码会把 PNG 弄坏。
+   */
+  static async getBytes(base: string, token: string, path: string): Promise<HttpBlob> {
+    const url: string = Http.join(Http.fixBase(base), path);
+    if (url.length === 0) {
+      return { ok: false, data: null, error: '服务器地址为空' };
+    }
+    const req = http.createHttp();
+    try {
+      const headers: Record<string, string> = {};
+      if (token.length > 0) {
+        headers['Authorization'] = 'Bearer ' + token;
+      }
+      const options: http.HttpRequestOptions = {
+        method: http.RequestMethod.GET,
+        header: headers,
+        connectTimeout: Http.CONNECT_TIMEOUT,
+        readTimeout: Http.READ_TIMEOUT,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER
+      };
+      const res = await req.request(url, Http.withTls(options));
+      const code: number = res.responseCode;
+      const buf = res.result as ArrayBuffer;
+      const ok: boolean = code >= 200 && code < 300 && buf !== null && buf !== undefined;
+      return {
+        ok: ok,
+        data: ok ? buf : null,
+        error: ok ? '' : ('HTTP ' + code)
+      };
+    } catch (e) {
+      const err = e as BusinessError;
+      const raw: string = err.message === undefined ? '' : err.message;
+      return { ok: false, data: null, error: Http.zhError(raw) };
     } finally {
       req.destroy();
     }

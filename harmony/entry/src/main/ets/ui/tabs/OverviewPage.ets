@@ -724,12 +724,71 @@ export struct OverviewPage {
         .backgroundColor(Pal.heroStroke())
         .margin({ top: 14, bottom: 12 });
 
+      // 三段直接内联、各读一次状态：@Builder 按值传参不会跟着刷新，
+      // 之前把数值当参数传进去，界面上永远停在「—」
       Row() {
-        HeroStat({ label: '↓ 当前下载', value: this.rxNow }).layoutWeight(1)
-        HeroStat({ label: '↑ 当前上传', value: this.txNow }).layoutWeight(1)
-        HeroStat({ label: '在线设备',
-          value: this.devicesKnown ? this.onlineCount.toString() : '—' })
-          .layoutWeight(1)
+        Column() {
+          Text('当前下行')
+            .fontSize(T.fs(T.F_TINY))
+            .fontColor($r('app.color.hero_fg_soft'))
+            .maxLines(1)
+            .width('100%')
+            .textAlign(TextAlign.Start);
+          Text(this.rxNow)
+            .fontSize(T.fs(T.F_H1))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.hero_fg'))
+            .fontFeature("\"tnum\" on")
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .textAlign(TextAlign.Start)
+            .margin({ top: 5 });
+        }
+        .width('33.3%')
+        .alignItems(HorizontalAlign.Start)
+
+        Column() {
+          Text('当前上行')
+            .fontSize(T.fs(T.F_TINY))
+            .fontColor($r('app.color.hero_fg_soft'))
+            .maxLines(1)
+            .width('100%')
+            .textAlign(TextAlign.Center);
+          Text(this.txNow)
+            .fontSize(T.fs(T.F_H1))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.hero_fg'))
+            .fontFeature("\"tnum\" on")
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .margin({ top: 5 });
+        }
+        .width('33.4%')
+        .alignItems(HorizontalAlign.Center)
+
+        Column() {
+          Text('在线设备')
+            .fontSize(T.fs(T.F_TINY))
+            .fontColor($r('app.color.hero_fg_soft'))
+            .maxLines(1)
+            .width('100%')
+            .textAlign(TextAlign.End);
+          Text(this.devicesKnown ? this.onlineCount.toString() : '—')
+            .fontSize(T.fs(T.F_H1))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.hero_fg'))
+            .fontFeature("\"tnum\" on")
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .textAlign(TextAlign.End)
+            .margin({ top: 5 });
+        }
+        .width('33.3%')
+        .alignItems(HorizontalAlign.End)
       }
       .width('100%');
 
@@ -836,15 +895,15 @@ export struct OverviewPage {
               .fontSize(T.fs(T.F_H2))
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary'));
-            Text(' Mbps')
+            Text('Mbps')
               .fontSize(T.fs(T.F_TINY))
               .fontColor($r('app.color.text_secondary'))
-              .margin({ bottom: 2 });
+              .margin({ left: 3, bottom: 2 });
           }
           .alignItems(VerticalAlign.Bottom);
         }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start);
+        .width('33.4%')
+        .alignItems(HorizontalAlign.Center);
 
         Column({ space: 1 }) {
           Text('上行')
@@ -855,15 +914,15 @@ export struct OverviewPage {
               .fontSize(T.fs(T.F_H2))
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary'));
-            Text(' Mbps')
+            Text('Mbps')
               .fontSize(T.fs(T.F_TINY))
               .fontColor($r('app.color.text_secondary'))
-              .margin({ bottom: 2 });
+              .margin({ left: 3, bottom: 2 });
           }
           .alignItems(VerticalAlign.Bottom);
         }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start);
+        .width('33.4%')
+        .alignItems(HorizontalAlign.Center);
 
         Column({ space: 1 }) {
           Text('延迟')
@@ -874,15 +933,15 @@ export struct OverviewPage {
               .fontSize(T.fs(T.F_H2))
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary'));
-            Text(' ms')
+            Text('ms')
               .fontSize(T.fs(T.F_TINY))
               .fontColor($r('app.color.text_secondary'))
-              .margin({ bottom: 2 });
+              .margin({ left: 3, bottom: 2 });
           }
           .alignItems(VerticalAlign.Bottom);
         }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start);
+        .width('33.4%')
+        .alignItems(HorizontalAlign.Center);
       }
       .width('100%')
       .padding({ left: 12, right: 12, top: 12, bottom: 12 })

@@ -18,10 +18,8 @@ from __future__ import annotations
 
 import base64
 import binascii
-import datetime
 import hashlib
 import os
-import shutil
 import subprocess
 
 CERT_DIR = "/etc/istore-agent/tls"
@@ -189,7 +187,6 @@ def save_custom(cert_pem: str, key_pem: str) -> dict:
 def custom_info() -> dict:
     """解析已上传证书的关键信息（主题、有效期、指纹、域名覆盖）。"""
     import ssl
-    import tempfile
 
     if not (os.path.exists(CERT_C) and os.path.exists(KEY_C)):
         return {"present": False}

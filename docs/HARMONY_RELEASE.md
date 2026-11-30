@@ -12,7 +12,18 @@
 | 用途 | 签名 | 判定 |
 |---|---|---|
 | 正式上架 / 提商店审核 | 发布证书 + release Profile | `verify` 输出 `type=release`、**设备数 0** |
-| 修 bug 自测 / 邀请测试 | 调试证书 | `type=debug`、设备数 > 0 |
+| **AGC 邀请测试（`-r 6`）** | **同样是发布证书 + release Profile** | `type=release`、**设备数 0** |
+| 本机真机侧载自测（hdc install / DevEco 运行） | 调试证书 | `type=debug`、设备数 > 0 |
+
+> ⚠️ 2026-11-30 实测踩过：拿 debug 证书打的 `.app` 传 AGC 测试分发，
+> `compile-status` 直接 `successStatus=2` + `errorCode=993`，包检查不过；
+> 接着 `version-update` 报 `apiLevel check failed, package state is abnormal`。
+> **AGC 只收发布证书签名，测试分发也不例外。** 换发布证书重打后 1 分钟 `successStatus=0`。
+
+打测试分发用的 `.app`（和上架同一个包）：把 Mac 上 `build-profile.json5` 的
+`products[0].signingConfig` 从 `"default"` 改成 `"release"` → `assembleApp` → 验签
+`--expect-type release` → **把 `signingConfig` 改回 `"default"`**（不改回来，之后打 hap
+装不进真机）。
 
 ```bash
 python scripts/harmony_pkg_verify.py --expect-type release dist/xxx.app   # 上架前必须过
@@ -153,8 +164,13 @@ cd harmony
 export DEVECO_SDK_HOME="$DEVECO_HOME/Contents/sdk"
 HV="$DEVECO_HOME/Contents/tools/hvigor/bin/hvigorw"
 
-"$HV" --mode module -p product=default -p buildMode=release assembleApp --no-daemon
+"$HV" --mode project -p product=default -p buildMode=release assembleApp --no-daemon
 ```
+
+> `assembleApp` 是**工程级**任务，`--mode module` 会报
+> `Task ['assembleApp'] was not found in the project`。产物在
+> `build/outputs/default/harmony-default-signed.app`（不是 `entry/build/...`）。
+> `assembleHap` 才是 `--mode module` + `entry/build/default/outputs/default/`。
 
 **四条硬规则**（违反就会打出错的包还声称成功）：
 

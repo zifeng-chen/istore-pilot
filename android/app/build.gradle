@@ -8,7 +8,7 @@ android {
         applicationId "com.izifeng.www.istorepilot"
         minSdk 24
         targetSdk 34
-        versionCode 51
+        versionCode 52
         versionName "0.4.6"
         resConfigs "zh", "en"
     }

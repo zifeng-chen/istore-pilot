@@ -4,7 +4,7 @@ import { Api, ApiResult } from '../api/Api';
 import { J } from '../core/Json';
 import { UI } from '../core/UIState';
 import { Pal, T } from '../ui/Theme';
-import { Card, CardTitle, GlyphIcon, Hairline, Note } from '../ui/Comp';
+import { Card, GlyphIcon, Hairline, Note } from '../ui/Comp';
 import { Glyph } from '../ui/comp/Icons';
 
 /** 一次历史记录 */
@@ -57,9 +57,6 @@ struct SpeedPage {
   /** 状态栏高度（vp）。这里自己量一次：只依赖 UI.safeTop 时，
    *  冷启动/子窗口场景拿到的可能是 0，标题就会顶进状态栏 */
   @Local topPad: number = 24;
-  /** 服务端时间戳：和上一条相同说明响应被中间层缓存了 */
-  @Local dataTs: number = 0;
-  @Local staleHint: boolean = false;
   @Local timer: number = -1;
   @Local clock: number = -1;
 
@@ -146,11 +143,6 @@ struct SpeedPage {
     }
     this.err = '';
     const wasRunning: boolean = this.running;
-    const newTs: number = r.data.num('ts', 0);
-    if (newTs > 0) {
-      this.staleHint = wasRunning && newTs === this.dataTs;
-      this.dataTs = newTs;
-    }
     this.state = r.data.str('state', 'unknown');
     this.running = r.data.bool('running', false);
     const st: string = r.data.str('stage', '');
@@ -316,11 +308,11 @@ struct SpeedPage {
     promptAction.showToast({ message: text, duration: 2200 });
   }
 
-  /** 节点一行显示完：自动选择：上次服务器 Shanghai */
+  /** 节点行：自动选择 · Shanghai（服务器信息整页只出现这一次） */
   private nodeLine(): string {
     const base: string = this.serverLabel();
     if (this.server.length > 0) {
-      return base + '：上次服务器 ' + this.server;
+      return base + ' · ' + this.server;
     }
     return base;
   }
@@ -342,41 +334,31 @@ struct SpeedPage {
       Column() {
         this.head();
 
-        Scroll() {
-          Column({ space: T.GAP }) {
-            if (this.err.length > 0) {
-              this.errCard();
-            }
-
-            if (this.installing) {
-              this.installCard();
-            } else if (this.state === 'absent') {
-              this.absentCard();
-            } else {
-              this.speedCard();
-            }
-
-            if (this.rows.length > 0) {
-              this.historyCard();
-            }
-
-            if (this.dataTs > 0) {
-              Text('数据时间 ' + this.clockText(this.dataTs)
-                + (this.staleHint ? ' · 未刷新（疑似被代理缓存）' : ''))
-                .fontSize(T.fs(T.F_TINY))
-                .fontColor(this.staleHint ? $r('app.color.danger') : $r('app.color.text_tertiary'))
-                .width('100%');
-            }
-            Note({ text: '测速会占满带宽约 20 秒，期间的下载和视频通话会变慢。' });
-            Row().height(24);
+        // 主卡固定、历史卡吃掉剩余高度 —— 和 Android 同一个结构：
+        // 开始测速按钮永远在屏内，只有历史列表能上下滚。
+        Column({ space: T.GAP }) {
+          if (this.err.length > 0) {
+            this.errCard();
           }
-          .width('100%')
-          .padding({ left: T.PAD, right: T.PAD });
+
+          if (this.installing) {
+            this.installCard();
+          } else if (this.state === 'absent') {
+            this.absentCard();
+          } else {
+            this.speedCard();
+          }
+
+          if (this.rows.length > 0) {
+            this.historyCard();
+          } else {
+            Note({ text: '测速会占满带宽约 20 秒，期间的下载和视频通话会变慢。' });
+            Blank();
+          }
         }
         .layoutWeight(1)
         .width('100%')
-        .scrollBar(BarState.Off)
-        .edgeEffect(EdgeEffect.Spring);
+        .padding({ left: T.PAD, right: T.PAD, bottom: 12 });
       }
       .width('100%')
       .height('100%');
@@ -425,21 +407,20 @@ struct SpeedPage {
     .alignItems(VerticalAlign.Center);
   }
 
-  /** 唯一的主卡：节点、按钮、进度、结果都在这里，卡片总数不变 */
+  /** 唯一的主卡：节点、进度、数值、按钮都在这里，卡片总数不变 */
   @Builder
   speedCard() {
     Card() {
-      Column({ space: 12 }) {
+      Column({ space: 10 }) {
         Row() {
-          Column({ space: 2 }) {
+          Column({ space: 3 }) {
             Text('测速节点')
+              .fontSize(T.fs(T.F_H2))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'));
+            Text(this.subTitle())
               .fontSize(T.fs(T.F_TINY))
               .fontColor($r('app.color.text_secondary'));
-            Text(this.nodeLine())
-              .fontSize(T.fs(T.F_BODY))
-              .fontColor($r('app.color.text_primary'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
           }
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
@@ -460,15 +441,73 @@ struct SpeedPage {
         .width('100%')
         .alignItems(VerticalAlign.Center);
 
+        // 节点自己占一行：服务器信息在整页只出现这一次
+        Text(this.nodeLine())
+          .fontSize(T.fs(T.F_BODY))
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%');
+
         Hairline({ indent: 0 });
 
+        // 三段进度条：待测是空轨道、测速中按段推进、结束三格全满
+        Row({ space: 6 }) {
+          Stack({ alignContent: Alignment.Start }) {
+            Row().width('100%').height(6).borderRadius(3)
+              .backgroundColor($r('app.color.surface_hi'));
+            Row().width(this.segPct(0).toString() + '%').height(6).borderRadius(3)
+              .backgroundColor($r('app.color.primary'));
+          }
+          .layoutWeight(1);
+
+          Stack({ alignContent: Alignment.Start }) {
+            Row().width('100%').height(6).borderRadius(3)
+              .backgroundColor($r('app.color.surface_hi'));
+            Row().width(this.segPct(1).toString() + '%').height(6).borderRadius(3)
+              .backgroundColor($r('app.color.primary'));
+          }
+          .layoutWeight(1);
+
+          Stack({ alignContent: Alignment.Start }) {
+            Row().width('100%').height(6).borderRadius(3)
+              .backgroundColor($r('app.color.surface_hi'));
+            Row().width(this.segPct(2).toString() + '%').height(6).borderRadius(3)
+              .backgroundColor($r('app.color.primary'));
+          }
+          .layoutWeight(1);
+        }
+        .width('100%');
+
+        Row() {
+          Text(this.segState(0))
+            .layoutWeight(1)
+            .fontSize(T.fs(T.F_TINY))
+            .textAlign(TextAlign.Center)
+            .fontColor(this.segHot(0) ? $r('app.color.primary') : $r('app.color.text_tertiary'));
+          Text(this.segState(1))
+            .layoutWeight(1)
+            .fontSize(T.fs(T.F_TINY))
+            .textAlign(TextAlign.Center)
+            .fontColor(this.segHot(1) ? $r('app.color.primary') : $r('app.color.text_tertiary'));
+          Text(this.segState(2))
+            .layoutWeight(1)
+            .fontSize(T.fs(T.F_TINY))
+            .textAlign(TextAlign.Center)
+            .fontColor(this.segHot(2) ? $r('app.color.primary') : $r('app.color.text_tertiary'));
+        }
+        .width('100%');
+
+        this.metricsBlock();
+
         if (this.running) {
-          this.liveBlock();
-        } else {
-          this.resultBlock();
+          Text(this.progressHint())
+            .fontSize(T.fs(T.F_TINY))
+            .fontColor($r('app.color.text_tertiary'))
+            .width('100%');
         }
 
-        Button(this.running ? '测速中… ' + this.elapsed.toString() + 's' : '开始测速')
+        Button(this.running ? '测速中… ' + (this.elapsed + 1).toString() + 's' : '开始测速')
           .type(ButtonType.Normal)
           .borderRadius(T.R_PILL)
           .height(46)
@@ -478,7 +517,8 @@ struct SpeedPage {
           .backgroundColor($r('app.color.primary'))
           .fontColor($r('app.color.on_primary'))
           .enabled(!this.running)
-          .opacity(this.running ? 0.6 : 1)
+          .opacity(this.running ? 0.55 : 1)
+          .margin({ top: 4 })
           .onClick(() => {
             this.startTest();
           });
@@ -488,137 +528,135 @@ struct SpeedPage {
     }
   }
 
-  /** 测速中：三段进度条 + 三个数值，延迟一有就显示 */
+  /** 延迟 / 下行 / 上行：三块均分、整列居中（和 Android 的 metric() 一致） */
   @Builder
-  liveBlock() {
-    Column({ space: 10 }) {
-      Row({ space: 4 }) {
-        Stack({ alignContent: Alignment.Start }) {
-          Row().width('100%').height(6).borderRadius(3)
-            .backgroundColor($r('app.color.surface_hi'));
-          Row().width(this.segPct(0).toString() + '%').height(6).borderRadius(3)
-            .backgroundColor($r('app.color.primary'));
-        }
-        .layoutWeight(1);
-
-        Stack({ alignContent: Alignment.Start }) {
-          Row().width('100%').height(6).borderRadius(3)
-            .backgroundColor($r('app.color.surface_hi'));
-          Row().width(this.segPct(1).toString() + '%').height(6).borderRadius(3)
-            .backgroundColor($r('app.color.primary'));
-        }
-        .layoutWeight(1);
-
-        Stack({ alignContent: Alignment.Start }) {
-          Row().width('100%').height(6).borderRadius(3)
-            .backgroundColor($r('app.color.surface_hi'));
-          Row().width(this.segPct(2).toString() + '%').height(6).borderRadius(3)
-            .backgroundColor($r('app.color.primary'));
-        }
-        .layoutWeight(1);
-      }
-      .width('100%');
-
-      Row() {
-        Text(this.segState(0)).layoutWeight(1).fontSize(T.fs(T.F_TINY)).textAlign(TextAlign.Center)
-          .fontColor(this.stage === 'speedtest' ? $r('app.color.primary') : $r('app.color.text_tertiary'));
-        Text(this.segState(1)).layoutWeight(1).fontSize(T.fs(T.F_TINY)).textAlign(TextAlign.Center)
-          .fontColor(this.stage === 'download' ? $r('app.color.primary') : $r('app.color.text_tertiary'));
-        Text(this.segState(2)).layoutWeight(1).fontSize(T.fs(T.F_TINY)).textAlign(TextAlign.Center)
-          .fontColor(this.stage === 'upload' ? $r('app.color.primary') : $r('app.color.text_tertiary'));
-      }
-      .width('100%');
-
-      Row({ space: 12 }) {
-        Column({ space: 2 }) {
-          Text('延迟')
+  metricsBlock() {
+    Row() {
+      Column({ space: 2 }) {
+        Text('延迟')
+          .fontSize(T.fs(T.F_TINY))
+          .fontColor($r('app.color.text_secondary'));
+        Row() {
+          Text(this.pingText())
+            .fontSize(T.fs(T.F_H2))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'));
+          Text('ms')
             .fontSize(T.fs(T.F_TINY))
-            .fontColor($r('app.color.text_secondary'));
-          Row() {
-            Text(this.ping > 0 ? this.ping.toFixed(0) : '—')
-              .fontSize(T.fs(T.F_H2))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.ping > 0 ? $r('app.color.text_primary') : $r('app.color.text_tertiary'));
-            Text(' ms')
-              .fontSize(T.fs(T.F_TINY))
-              .fontColor($r('app.color.text_secondary'))
-              .margin({ bottom: 2 });
-          }
-          .alignItems(VerticalAlign.Bottom);
+            .fontColor($r('app.color.text_secondary'))
+            .margin({ left: 3, bottom: 2 });
         }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Center);
-
-        Column({ space: 2 }) {
-          Text('下行 ↓')
-            .fontSize(T.fs(T.F_TINY))
-            .fontColor(this.stage === 'download' ? $r('app.color.primary') : $r('app.color.text_secondary'));
-          Row() {
-            Text(this.downLiveText())
-              .fontSize(T.fs(T.F_H2))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.stage === 'download' ? $r('app.color.primary') : $r('app.color.text_primary'));
-            Text(' Mbps')
-              .fontSize(T.fs(T.F_TINY))
-              .fontColor($r('app.color.text_secondary'))
-              .margin({ bottom: 2 });
-          }
-          .alignItems(VerticalAlign.Bottom);
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Center);
-
-        Column({ space: 2 }) {
-          Text('上行 ↑')
-            .fontSize(T.fs(T.F_TINY))
-            .fontColor(this.stage === 'upload' ? $r('app.color.primary') : $r('app.color.text_secondary'));
-          Row() {
-            Text(this.upLiveText())
-              .fontSize(T.fs(T.F_H2))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.stage === 'upload' ? $r('app.color.primary') : $r('app.color.text_primary'));
-            Text(' Mbps')
-              .fontSize(T.fs(T.F_TINY))
-              .fontColor($r('app.color.text_secondary'))
-              .margin({ bottom: 2 });
-          }
-          .alignItems(VerticalAlign.Bottom);
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Center);
+        .alignItems(VerticalAlign.Bottom);
       }
-      .width('100%')
-      .margin({ top: 2 });
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Center);
 
-      Text(this.progressHint())
-        .fontSize(T.fs(T.F_TINY))
-        .fontColor($r('app.color.text_tertiary'))
-        .width('100%');
+      Column({ space: 2 }) {
+        Text('下行 ↓')
+          .fontSize(T.fs(T.F_TINY))
+          .fontColor($r('app.color.text_secondary'));
+        Row() {
+          Text(this.downText())
+            .fontSize(T.fs(T.F_H2))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'));
+          Text('Mbps')
+            .fontSize(T.fs(T.F_TINY))
+            .fontColor($r('app.color.text_secondary'))
+            .margin({ left: 3, bottom: 2 });
+        }
+        .alignItems(VerticalAlign.Bottom);
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Center);
+
+      Column({ space: 2 }) {
+        Text('上行 ↑')
+          .fontSize(T.fs(T.F_TINY))
+          .fontColor($r('app.color.text_secondary'));
+        Row() {
+          Text(this.upText())
+            .fontSize(T.fs(T.F_H2))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'));
+          Text('Mbps')
+            .fontSize(T.fs(T.F_TINY))
+            .fontColor($r('app.color.text_secondary'))
+            .margin({ left: 3, bottom: 2 });
+        }
+        .alignItems(VerticalAlign.Bottom);
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Center);
     }
     .width('100%')
-    .alignItems(HorizontalAlign.Start);
+    .margin({ top: 2 });
   }
 
-  /** 段进度：0 延迟 / 1 下行 / 2 上行。没有真实进度，按秒数估个像样的值 */
+  /** 0 待测 / 1 测速中 / 2 结束——和 Android 的 PHASE_IDLE/RUN/DONE 对齐 */
+  private phase(): number {
+    if (this.running) {
+      return 1;
+    }
+    return this.lastDown() > 0 || this.lastUp() > 0 ? 2 : 0;
+  }
+
+  private segHot(i: number): boolean {
+    if (this.phase() !== 1) {
+      return false;
+    }
+    const now: number = this.stage === 'speedtest' ? 0 : (this.stage === 'download' ? 1 : 2);
+    return i === now;
+  }
+
+  private pingText(): string {
+    const v: number = this.ping > 0 ? this.ping : this.lastPing();
+    return v > 0 ? Math.round(v).toString() : '—';
+  }
+
+  private downText(): string {
+    if (this.running && this.stage === 'download') {
+      return this.liveDown.toFixed(1);
+    }
+    const v: number = this.lastDown() > 0 ? this.lastDown() : this.down;
+    return v > 0 ? v.toFixed(1) : '—';
+  }
+
+  private upText(): string {
+    if (this.running && this.stage === 'upload') {
+      return this.liveUp.toFixed(1);
+    }
+    const v: number = this.lastUp() > 0 ? this.lastUp() : this.up;
+    return v > 0 ? v.toFixed(1) : '—';
+  }
+
+  /** 主卡副标题：最近一次的时间，测速中显示秒表 */
+  private subTitle(): string {
+    const t: number = this.rows.length > 0 ? this.rows[0].time : 0;
+    if (t > 0) {
+      return '最近一次 · ' + this.timeText(t);
+    }
+    return '还没有测过';
+  }
+
+  /** 段进度：0 待测（空轨道）/ 1 测速中 / 2 结束（三格全满） */
   private segPct(i: number): number {
+    const ph: number = this.phase();
+    if (ph === 0) {
+      return 0;
+    }
+    if (ph === 2) {
+      return 100;
+    }
     const t: number = this.elapsed;
     if (i === 0) {
-      if (this.stage !== 'speedtest') {
-        return 100;
-      }
-      return Math.min(90, t * 18);
+      return this.stage === 'speedtest' ? Math.min(90, t * 18) : 100;
     }
     if (i === 1) {
-      if (this.stage === 'upload' || !this.running) {
-        return 100;
-      }
       if (this.stage === 'download') {
         return Math.min(95, (t - 3) * 9);
       }
-      return 0;
-    }
-    if (!this.running) {
-      return 100;
+      return this.stage === 'upload' ? 100 : 0;
     }
     if (this.stage === 'upload') {
       return Math.min(95, (t - 12) * 9);
@@ -626,38 +664,24 @@ struct SpeedPage {
     return 0;
   }
 
-  /** 每段下方那行状态字 */
+  /** 每段下方那行状态字：待测 / 测速中 / 完成 / 等待 */
   private segState(i: number): string {
-    if (i === 0) {
-      return this.stage === 'speedtest' ? '延迟 · 测速中' : '延迟 · 完成';
+    const name: string = i === 0 ? '延迟' : (i === 1 ? '下行' : '上行');
+    const ph: number = this.phase();
+    if (ph === 0) {
+      return name + ' · 待测';
     }
-    if (i === 1) {
-      if (this.stage === 'download') {
-        return '下行 · 测速中';
-      }
-      return this.stage === 'upload' || !this.running ? '下行 · 完成' : '下行 · 等待';
+    if (ph === 2) {
+      return name + ' · 完成';
     }
-    if (this.stage === 'upload') {
-      return '上行 · 测速中';
+    const now: number = this.stage === 'speedtest' ? 0 : (this.stage === 'download' ? 1 : 2);
+    if (i < now) {
+      return name + ' · 完成';
     }
-    return this.running ? '上行 · 等待' : '上行 · 完成';
-  }
-
-  private downLiveText(): string {
-    if (this.stage === 'download') {
-      return this.liveDown.toFixed(1);
+    if (i === now) {
+      return name + ' · 测速中';
     }
-    if (this.down > 0) {
-      return this.down.toFixed(1);
-    }
-    return '—';
-  }
-
-  private upLiveText(): string {
-    if (this.stage === 'upload') {
-      return this.liveUp.toFixed(1);
-    }
-    return '—';
+    return name + ' · 等待';
   }
 
   private progressHint(): string {
@@ -671,79 +695,6 @@ struct SpeedPage {
       return '正在测上行 · ' + this.elapsed.toString() + ' 秒';
     }
     return this.msg.length > 0 ? this.msg : '准备中';
-  }
-
-  @Builder
-  resultBlock() {
-    Column({ space: 6 }) {
-      Text(this.lastDown() > 0 || this.lastUp() > 0 ? '最近一次结果' : '还没有测过')
-        .fontSize(T.fs(T.F_TINY))
-        .fontColor($r('app.color.text_secondary'))
-        .width('100%');
-
-      Row({ space: 8 }) {
-        Column({ space: 2 }) {
-          Text('延迟')
-            .fontSize(T.fs(T.F_TINY))
-            .fontColor($r('app.color.text_secondary'));
-          Row() {
-            Text(this.lastPing() > 0 ? this.lastPing().toFixed(0) : '—')
-              .fontSize(T.fs(T.F_H2))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'));
-            Text(' ms')
-              .fontSize(T.fs(T.F_TINY))
-              .fontColor($r('app.color.text_secondary'))
-              .margin({ bottom: 2 });
-          }
-          .alignItems(VerticalAlign.Bottom);
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Center);
-
-        Column({ space: 2 }) {
-          Text('下行 ↓')
-            .fontSize(T.fs(T.F_TINY))
-            .fontColor($r('app.color.text_secondary'));
-          Row() {
-            Text(this.lastDown() > 0 ? this.lastDown().toFixed(1) : '—')
-              .fontSize(T.fs(T.F_H2))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'));
-            Text(' Mbps')
-              .fontSize(T.fs(T.F_TINY))
-              .fontColor($r('app.color.text_secondary'))
-              .margin({ bottom: 2 });
-          }
-          .alignItems(VerticalAlign.Bottom);
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Center);
-
-        Column({ space: 2 }) {
-          Text('上行 ↑')
-            .fontSize(T.fs(T.F_TINY))
-            .fontColor($r('app.color.text_secondary'));
-          Row() {
-            Text(this.lastUp() > 0 ? this.lastUp().toFixed(1) : '—')
-              .fontSize(T.fs(T.F_H2))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'));
-            Text(' Mbps')
-              .fontSize(T.fs(T.F_TINY))
-              .fontColor($r('app.color.text_secondary'))
-              .margin({ bottom: 2 });
-          }
-          .alignItems(VerticalAlign.Bottom);
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start);
-      }
-      .width('100%');
-
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start);
   }
 
   /** 结果一律先看历史第一条：列表能渲染出来，这几个数就一定在 */
@@ -760,63 +711,93 @@ struct SpeedPage {
   }
 
 
+  /** 只留最近 10 次：更早的列表里翻不出来，也没人回看 */
+  private visibleRows(): SpeedRow[] {
+    return this.rows.length > 10 ? this.rows.slice(0, 10) : this.rows;
+  }
+
+  /** 历史卡：吃掉剩余高度，只有列表自己滚（和 Android 的 Weight=1 + ScrollView 一致） */
   @Builder
   historyCard() {
-    Card() {
-      Column() {
-        CardTitle({ glyph: Glyph.DOWNLOAD_SPEED, title: '历史记录',
-          sub: '最近 ' + this.rows.length.toString() + ' 次' });
-
-        Row() {
-          Text('时间 / 节点 / 延迟')
-            .fontSize(T.fs(T.F_TINY))
-            .fontColor($r('app.color.text_tertiary'))
-            .layoutWeight(1);
-          Text('下行 ↓')
-            .fontSize(T.fs(T.F_TINY))
-            .fontColor($r('app.color.text_tertiary'))
-            .width(66)
-            .textAlign(TextAlign.End);
-          Text('上行 ↑')
-            .fontSize(T.fs(T.F_TINY))
-            .fontColor($r('app.color.text_tertiary'))
-            .width(66)
-            .textAlign(TextAlign.End);
-        }
-        .width('100%')
-        .padding({ top: 6, bottom: 4 });
-
-        ForEach(this.rows, (r: SpeedRow) => {
-          Row() {
-            Column({ space: 1 }) {
-              Text(this.timeText(r.time))
-                .fontSize(T.fs(T.F_SUB))
-                .fontColor($r('app.color.text_primary'));
-              Text((r.server.length > 0 ? r.server : '自动') + ' · ' + r.ping.toFixed(0) + ' ms')
-                .fontSize(T.fs(T.F_TINY))
-                .fontColor($r('app.color.text_tertiary'));
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1);
-            Text(r.down.toFixed(1))
-              .fontSize(T.fs(T.F_SUB))
-              .fontColor($r('app.color.text_primary'))
-              .width(66)
-              .textAlign(TextAlign.End);
-            Text(r.up.toFixed(1))
-              .fontSize(T.fs(T.F_SUB))
-              .fontColor($r('app.color.text_primary'))
-              .width(66)
-              .textAlign(TextAlign.End);
-          }
-          .width('100%')
-          .padding({ top: 9, bottom: 9 })
-          .alignItems(VerticalAlign.Center);
-        }, (r: SpeedRow) => r.time.toString());
+    Column() {
+      Row() {
+        Text('历史记录')
+          .fontSize(T.fs(T.F_BODY))
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'));
+        Blank();
+        Text('最近 ' + this.visibleRows().length.toString() + ' 次，单位 Mbps')
+          .fontSize(T.fs(T.F_TINY))
+          .fontColor($r('app.color.text_tertiary'));
       }
       .width('100%')
-      .alignItems(HorizontalAlign.Start);
+      .padding({ bottom: 6 })
+      .alignItems(VerticalAlign.Center);
+
+      Row() {
+        Text('时间 / 节点')
+          .fontSize(T.fs(T.F_TINY))
+          .fontColor($r('app.color.text_tertiary'))
+          .layoutWeight(1);
+        Text('下行 ↓')
+          .fontSize(T.fs(T.F_TINY))
+          .fontColor($r('app.color.text_tertiary'))
+          .width(70)
+          .textAlign(TextAlign.End);
+        Text('上行 ↑')
+          .fontSize(T.fs(T.F_TINY))
+          .fontColor($r('app.color.text_tertiary'))
+          .width(70)
+          .textAlign(TextAlign.End);
+      }
+      .width('100%')
+      .padding({ bottom: 2 });
+
+      Scroll() {
+        Column() {
+          ForEach(this.visibleRows(), (r: SpeedRow) => {
+            Row() {
+              Column({ space: 1 }) {
+                Text(this.timeText(r.time))
+                  .fontSize(T.fs(T.F_SUB))
+                  .fontColor($r('app.color.text_primary'));
+                Text((r.server.length > 0 ? r.server : '自动') + ' · ' + r.ping.toFixed(0) + ' ms')
+                  .fontSize(T.fs(T.F_TINY))
+                  .fontColor($r('app.color.text_tertiary'));
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1);
+              Text(r.down.toFixed(1))
+                .fontSize(T.fs(T.F_SUB))
+                .fontColor($r('app.color.text_primary'))
+                .width(70)
+                .textAlign(TextAlign.End);
+              Text(r.up.toFixed(1))
+                .fontSize(T.fs(T.F_SUB))
+                .fontColor($r('app.color.text_primary'))
+                .width(70)
+                .textAlign(TextAlign.End);
+            }
+            .width('100%')
+            .padding({ top: 9, bottom: 9 })
+            .alignItems(VerticalAlign.Center);
+          }, (r: SpeedRow) => r.time.toString());
+          Row().height(10);
+        }
+        .width('100%');
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring);
     }
+    .width('100%')
+    .layoutWeight(1)
+    .padding({ left: T.PAD, right: T.PAD, top: 12 })
+    .backgroundColor($r('app.color.surface'))
+    .borderRadius(T.R_CARD)
+    .border({ width: 0.7, color: $r('app.color.glass_stroke') })
+    .shadow({ radius: 12, color: $r('app.color.shadow_2'), offsetX: 0, offsetY: 3 });
   }
 
   @Builder
@@ -950,14 +931,6 @@ struct SpeedPage {
         .fontColor($r('app.color.danger'))
         .width('100%');
     }
-  }
-
-  private clockText(ts: number): string {
-    const d: Date = new Date(ts * 1000);
-    const hh: string = d.getHours().toString().padStart(2, '0');
-    const mi: string = d.getMinutes().toString().padStart(2, '0');
-    const ss: string = d.getSeconds().toString().padStart(2, '0');
-    return hh + ':' + mi + ':' + ss;
   }
 
   private timeText(ts: number): string {

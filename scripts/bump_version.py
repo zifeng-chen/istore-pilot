@@ -8,9 +8,13 @@
 也就是说版本号里没有 0.1.10 这种东西：patch 只用 0~9。
 
 用法：
-    python scripts/bump_version.py            # 看当前版本
-    python scripts/bump_version.py --next     # 自增一位并写入四处
-    python scripts/bump_version.py --set 0.4.2
+    python scripts/bump_version.py              # 看当前版本
+    python scripts/bump_version.py --next        # 自增一位并写入六处
+    python scripts/bump_version.py --set 0.4.2   # 直接指定（只收 X.Y.Z 正式号）
+    python scripts/bump_version.py --beta 03     # 0.4.6 → 0.4.6-beta03（内测包用）
+
+带 `-betaNN` 的号只用于本地/内测区分，`--next` 会先去掉后缀再进位，
+所以从 0.4.6-beta03 走到正式版是 0.4.7。
 
 versionCode / BUILD 是单调递增整数，跟语义版本解耦：
 Android 不允许 versionCode 回退，所以它只加不减（当前 23 起）。
@@ -52,8 +56,13 @@ def read_all():
     return name, max(codes)
 
 
+def base_of(name):
+    """去掉 -betaNN 之类的预发布后缀，只留 X.Y.Z"""
+    return name.split("-")[0]
+
+
 def next_version(name):
-    major, minor, patch = (int(x) for x in name.split("."))
+    major, minor, patch = (int(x) for x in base_of(name).split("."))
     patch += 1
     if patch >= 10:  # 第三位满 10 进第二位，patch 归零
         patch = 0
@@ -109,6 +118,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--next", action="store_true", help="自增一位")
     ap.add_argument("--set", metavar="X.Y.Z", help="直接指定版本号")
+    ap.add_argument("--beta", metavar="NN", help="在当前版本上加 -betaNN 后缀（内测包）")
     a = ap.parse_args()
 
     name, code = read_all()
@@ -118,6 +128,9 @@ def main():
             sys.exit("版本号必须形如 0.1.0")
         if int(new_name.split(".")[2]) > 9:
             sys.exit("第三位只能是 0~9，满 10 请进位到第二位（规则见文件头）")
+        new_code = code + 1
+    elif a.beta:
+        new_name = f"{base_of(name)}-beta{a.beta}"
         new_code = code + 1
     elif a.next:
         new_name, new_code = next_version(name), code + 1

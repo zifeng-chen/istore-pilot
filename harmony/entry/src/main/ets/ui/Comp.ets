@@ -165,12 +165,28 @@ export struct HeroStat {
   @Param value: string = '';
   /** 三列并排时 21fp 放不下，调用方可以降一档 */
   @Param valueSize: number = T.F_H1;
+  /** 块内对齐：概览 hero 左块 Start、中块 Center、右块 End；默认左对齐 */
+  @Param alignTo: HorizontalAlign = HorizontalAlign.Start;
+
+  /** Text 自己的 textAlign 不会跟着 Column.alignItems 走，得单独给 */
+  private ta(): TextAlign {
+    if (this.alignTo === HorizontalAlign.Center) {
+      return TextAlign.Center;
+    }
+    if (this.alignTo === HorizontalAlign.End) {
+      return TextAlign.End;
+    }
+    return TextAlign.Start;
+  }
+
   build() {
     Column() {
       Text(this.label)
         .fontSize(T.fs(T.F_TINY))
         .fontColor($r('app.color.hero_fg_soft'))
-        .maxLines(1);
+        .maxLines(1)
+        .width('100%')
+        .textAlign(this.ta());
       Text(this.value)
         .fontSize(this.valueSize)
         .fontWeight(FontWeight.Medium)
@@ -178,11 +194,12 @@ export struct HeroStat {
         .fontFeature("\"tnum\" on")
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+        .textAlign(this.ta())
         .margin({ top: 5 });
     }
-    .alignItems(HorizontalAlign.Start)
-    .width('100%')
-    .layoutWeight(1);
+    .alignItems(this.alignTo)
+    .width('100%');
   }
 }
 

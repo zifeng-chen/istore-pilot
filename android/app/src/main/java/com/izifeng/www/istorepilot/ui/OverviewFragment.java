@@ -163,9 +163,9 @@ public class OverviewFragment extends BaseFragment {
 
         LinearLayout stats = Ui.row(c);
         stats.setBaselineAligned(false);
-        tvHeroDown = heroStat(c, stats, "↓ 当前下载");
-        tvHeroUp = heroStat(c, stats, "↑ 当前上传");
-        tvHeroDevices = heroStat(c, stats, "在线设备");
+        tvHeroDown = heroStat(c, stats, "当前下行", Gravity.START);
+        tvHeroUp = heroStat(c, stats, "当前上行", Gravity.CENTER_HORIZONTAL);
+        tvHeroDevices = heroStat(c, stats, "在线设备", Gravity.END);
         hero.addView(stats);
 
         // 趋势图直接长在 hero 里。原来它在下面另一张卡上，同一件事
@@ -351,17 +351,21 @@ public class OverviewFragment extends BaseFragment {
         startActivity(new android.content.Intent(ctx(), SpeedActivity.class));
     }
 
-    /** hero 卡上的一个指标：小标签 + 大数字 */
-    private TextView heroStat(Context c, LinearLayout parent, String label) {
+    /** hero 卡上的一个指标：小标签 + 大数字。gravity 决定这一块内部怎么对齐 */
+    private TextView heroStat(Context c, LinearLayout parent, String label, int gravity) {
         LinearLayout col = Ui.column(c);
+        // 三块等宽，块内左 / 中 / 右对齐：整行从卡片左内边铺到右内边
+        col.setGravity(gravity);
         TextView l = Ui.heroNote(c, label, 0.86f);
         l.setTextSize(11f);
         l.setIncludeFontPadding(false);
+        l.setGravity(gravity);
         col.addView(l);
 
         TextView v = Ui.text(c, "—", 20f, R.color.hero_fg);
         v.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         v.setIncludeFontPadding(false);
+        v.setGravity(gravity);
         v.setPadding(0, Ui.dp(c, 5), 0, 0);
         v.setSingleLine(true);
         v.setEllipsize(android.text.TextUtils.TruncateAt.END);
