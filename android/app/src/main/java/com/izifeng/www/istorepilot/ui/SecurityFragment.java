@@ -192,10 +192,8 @@ public class SecurityFragment extends BaseFragment {
         // 原来这张卡在「设备清单」二级页里，得先点进来才看得到。它回答的是
         // 「谁在吃带宽」，属于一眼就想知道的东西，所以提到一级页
         appsCard = new AppsCard(c, v -> startActivity(new Intent(ctx(), AppsActivity.class)));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        alp.topMargin = Ui.dp(c, 12);
-        appsCard.view().setLayoutParams(alp);
+        // 卡片之间的间距统一由 Ui.Card 自带的 bottomMargin=12 提供，
+        // 这里再加 12 就成了 24，和设备卡到这张卡的缝比其它地方大一倍
         root.addView(appsCard.view());
 
         // ---------------------------------------------------------- 拦截

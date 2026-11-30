@@ -1281,8 +1281,16 @@ public class ProxyFragment extends BaseFragment {
             hero.badge.setText(none
                     ? (installedMap.isEmpty() ? "未安装" : installedMap.size() + " 个已安装")
                     : backendLabel);
-            hero.title.setText(none ? "未启用"
-                    : (activeNode.isEmpty() ? "—" : pretty(activeNode)));
+            // OpenClash 的标题是「配置文件名」，由 loadConfigs 负责；
+            // 这里也写的话，两边值不同就会来回闪（心跳轮询里 activeNode 时有时无）
+            if (none) {
+                hero.title.setText("未启用");
+            } else if (!"openclash".equals(uiBackend())) {
+                String t = activeNode.isEmpty() ? "—" : pretty(activeNode);
+                if (!t.contentEquals(hero.title.getText())) {
+                    hero.title.setText(t);
+                }
+            }
             hero.note.setText(none
                     ? "点上面任意一行启用；启用后这里显示当前出口"
                     : join(activeEngine, activeCount + " 个节点可用", modeLabel(modeValue)));
@@ -1632,6 +1640,11 @@ public class ProxyFragment extends BaseFragment {
                 if (!isAdded() || tvCurConfig == null) {
                     return;
                 }
+                // 快照先回放、真值再覆盖 —— 两次名字不一样就是「闪」。
+                // 标题这类身份信息只认真实数据，快照阶段直接跳过。
+                if (fromCache) {
+                    return;
+                }
                 JSONArray arr = body.optJSONArray("configs");
                 configs = arr;
                 currentConfigPath = body.optString("current", "");
@@ -1653,9 +1666,12 @@ public class ProxyFragment extends BaseFragment {
                 if (name.isEmpty()) {
                     name = "未设置";
                 }
-                tvCurConfig.setText(name);
+                if (!name.contentEquals(tvCurConfig.getText())) {
+                    tvCurConfig.setText(name);
+                }
                 // 只有 OpenClash 的标题是「配置文件名」；PassWall 用节点名，别覆盖
-                if (hero != null && "openclash".equals(uiBackend())) {
+                if (hero != null && "openclash".equals(uiBackend())
+                        && !name.contentEquals(hero.title.getText())) {
                     hero.title.setText(name);
                 }
             }
