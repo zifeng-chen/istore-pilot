@@ -194,7 +194,52 @@ def _parse(xml: str) -> dict[str, dict]:
                 "iface": iface,
                 "ip": rec.get("IPAddress") or "",
                 "host": rec.get("HostName") or "",
+                # Active=0 是「登记过但当前不在线」，接入表里会留着历史条目
+                "active": str(rec.get("Active") or "1") != "0",
+                # DevMeshType 能区分「直连本机」和「经 Mesh 从节点接入」
+                "mesh": rec.get("DevMeshType") or "",
             }
+    return out
+
+
+#: vue_client_data 的块名。和 accessdev_data 是两套接口：
+#: 接入表只有「有线/无线 + 频段」，速率和在线时长只在客户端列表里。
+_CLIENT_BLOCK_RE = re.compile(r"<OBJ_CLIENTS_ID>(.*?)</OBJ_CLIENTS_ID>", re.S)
+
+
+def _num(v) -> int:
+    try:
+        return int(str(v).strip() or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _parse_clients(xml: str) -> dict[str, dict]:
+    """客户端列表 → {mac: {up, down, up_bytes, down_bytes, online, last}}。
+
+    **这个固件不吐 RSSI**：accessdev_data 和 vue_client_data 的字段全集都翻过，
+    没有 Signal/RSSI/Rssi 之类的字段（v1.0.0.7B4.8000）。能补的是实时速率、
+    累计字节、在线时长和最后连接时间。速率是字符串（"7Kbps"），原样保留，
+    客户端自己格式化；字节数和秒数转成 int 方便算。
+    """
+    out: dict[str, dict] = {}
+    block = _CLIENT_BLOCK_RE.search(xml)
+    if not block:
+        return out
+    for inst in _CT_RE.findall(block.group(1)):
+        rec = dict(_PAIR_RE.findall(inst))
+        mac = (rec.get("MACAddress") or "").lower()
+        if not mac:
+            continue
+        out[mac] = {
+            "up": rec.get("UpRate") or "",
+            "down": rec.get("DownRate") or "",
+            "up_bytes": _num(rec.get("UpThroughput")),
+            "down_bytes": _num(rec.get("DownThroughput")),
+            "online": _num(rec.get("OnlineDuration")),
+            # 固件把空格写成 HTML 实体（2026-12-13&#32;04:37:36），顺手还原
+            "last": (rec.get("LastConnection") or "").replace("&#32;", " "),
+        }
     return out
 
 
@@ -226,8 +271,15 @@ def _fetch_one(host: str, user: str, password: str,
         if err:
             return {}, err, holder
 
+    cxml = ""
     try:
         xml = _get(opener, base, "/?_type=hiddenData&_tag=accessdev_data")
+        # 顺带把客户端列表也读一次：速率/在线时长只在这套接口里，
+        # 和接入表同一个会话，读完一起 logout（AP 同时只许一个会话）
+        try:
+            cxml = _get(opener, base, "/?_type=vueData&_tag=vue_client_data")
+        except Exception:
+            cxml = ""
     finally:
         _logout(opener, base, sess)
 
@@ -237,14 +289,23 @@ def _fetch_one(host: str, user: str, password: str,
         opener, sess, err, holder = _login(base, user, password)
         if err:
             return {}, err, holder
+        cxml = ""
         try:
             xml = _get(opener, base, "/?_type=hiddenData&_tag=accessdev_data")
+            try:
+                cxml = _get(opener, base, "/?_type=vueData&_tag=vue_client_data")
+            except Exception:
+                cxml = ""
         finally:
             _logout(opener, base, sess)
         if "OBJ_LAN_ACCESS_ID" not in xml:
             return {}, "接入设备表读不到（会话失效？）", {}
     rows = _parse(xml)
-    for rec in rows.values():
+    stats = _parse_clients(cxml)
+    for mac, rec in rows.items():
+        st = stats.get(mac)
+        if st:
+            rec.update(st)
         rec["ap"] = host
     return rows, "", ({"kicked": kicked} if kicked else {})
 

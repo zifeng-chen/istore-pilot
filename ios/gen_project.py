@@ -20,8 +20,8 @@ APP = "IStorePilot"
 PROJ = "IStorePilot.xcodeproj"
 BUNDLE_ID = "com.izifeng.www.istorepilot"
 NAME = "iStore Pilot"
-VERSION = "0.4.6"
-BUILD = "52"
+VERSION = "0.4.7"
+BUILD = "53"
 DEPLOY = "16.0"
 
 

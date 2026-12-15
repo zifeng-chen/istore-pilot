@@ -122,6 +122,20 @@ struct DeviceDetailView: View {
                     Hairline(inset: 0)
                     KV("接入方式", accessText())
                 }
+                // AP 客户端列表才有的三项：实时速率、在线时长、最后连接。
+                // 有线设备也可能在列表里，所以不按 type 过滤，有值就显示
+                if !rateText().isEmpty {
+                    Hairline(inset: 0)
+                    KV("实时速率", rateText())
+                }
+                if onlineSec > 0 {
+                    Hairline(inset: 0)
+                    KV("在线时长", F.dur(onlineSec))
+                }
+                if !online && !lastConn.isEmpty {
+                    Hairline(inset: 0)
+                    KV("最后连接", lastConn)
+                }
                 if dhcp.bool("reserved") {
                     Hairline(inset: 0)
                     KV("静态绑定", dhcp.str("reserved_ip", "—"), mono: true, color: C.primary)
@@ -129,6 +143,19 @@ struct DeviceDetailView: View {
             }
         }
     }
+
+    /// AP 报表里的实时速率（"6Kbps" / "0bps"）：两个方向都没值就不显示这一行
+    private func rateText() -> String {
+        let a = d.obj("access") ?? [:]
+        let up = a.str("up")
+        let down = a.str("down")
+        if up.isEmpty && down.isEmpty { return "" }
+        return "↑\(up.isEmpty ? "—" : up)  ↓\(down.isEmpty ? "—" : down)"
+    }
+
+    private var onlineSec: Double { (d.obj("access") ?? [:]).dbl("online") }
+
+    private var lastConn: String { (d.obj("access") ?? [:]).str("last") }
 
     /// 接入方式是**推测**（AP 桥接，上游分不出无线/有线），所以把依据一并写出来
     private func accessText() -> String {

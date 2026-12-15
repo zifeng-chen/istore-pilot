@@ -201,6 +201,35 @@ struct DeviceDetailPage {
           accent: false
         });
         Hairline({ indent: 0 });
+        // AP 客户端列表（接入表之外的第二个接口）才有的三项；
+        // 有线设备也在这张表里，所以不按 type 过滤，有值就显示
+        if (rateText(this.dev.obj('access')).length > 0) {
+          Kv({
+            label: '实时速率',
+            value: rateText(this.dev.obj('access')),
+            valueSize: 0,
+            accent: false
+          });
+          Hairline({ indent: 0 });
+        }
+        if (onlineSec(this.dev.obj('access')) > 0) {
+          Kv({
+            label: '在线时长',
+            value: Fmt.dur(onlineSec(this.dev.obj('access'))),
+            valueSize: 0,
+            accent: false
+          });
+          Hairline({ indent: 0 });
+        }
+        if (!this.dev.bool('online', false) && lastConn(this.dev.obj('access')).length > 0) {
+          Kv({
+            label: '最后连接',
+            value: lastConn(this.dev.obj('access')),
+            valueSize: 0,
+            accent: false
+          });
+          Hairline({ indent: 0 });
+        }
         Kv({
           label: '今天在线',
           value: this.dev.bool('online', false)
@@ -450,6 +479,26 @@ struct DeviceDetailPage {
       }
     });
   }
+}
+
+/** AP 报表的实时速率（"6Kbps" / "0bps"）：两个方向都空就不出这一行 */
+function rateText(a: J): string {
+  const up: string = a.str('up', '');
+  const down: string = a.str('down', '');
+  if (up.length === 0 && down.length === 0) {
+    return '';
+  }
+  return '↑' + (up.length > 0 ? up : '—') + '  ↓' + (down.length > 0 ? down : '—');
+}
+
+/** 客户端列表里的在线秒数（原字段 OnlineDuration） */
+function onlineSec(a: J): number {
+  return a.num('online', 0);
+}
+
+/** 最后一次连上来的时间（离线设备才有意义） */
+function lastConn(a: J): string {
+  return a.str('last', '');
 }
 
 /** 接入方式的完整描述：和清单里的徽标（5G / LAN）是同一条信息，这里写全 */

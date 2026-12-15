@@ -484,6 +484,27 @@ public class DeviceDetailActivity extends BaseActivity {
         }
         Ui.kv(headerBox, "连接状态", stateLabel(d.optString("state")));
 
+        // AP 的客户端列表（接入表之外的第二个接口）才有的三项：
+        // 实时速率、连了多久、最后连接时间。有线设备也会出现在客户端列表里，
+        // 所以这里不按 access.type 过滤，有值就显示
+        JSONObject ac = d.optJSONObject("access");
+        if (ac != null) {
+            String up = ac.optString("up", "");
+            String down = ac.optString("down", "");
+            if (!up.isEmpty() || !down.isEmpty()) {
+                Ui.kv(headerBox, "实时速率",
+                        "↑" + (up.isEmpty() ? "—" : up) + "  ↓" + (down.isEmpty() ? "—" : down));
+            }
+            long onlineSec = ac.optLong("online", 0);
+            if (onlineSec > 0) {
+                Ui.kv(headerBox, "在线时长", Fmt.dur(onlineSec));
+            }
+            String lastConn = ac.optString("last", "");
+            if (!online && !lastConn.isEmpty()) {
+                Ui.kv(headerBox, "最后连接", lastConn);
+            }
+        }
+
         JSONObject dhcp = d.optJSONObject("dhcp");
         if (dhcp != null) {
             long left2 = dhcp.optLong("lease_left", -1);

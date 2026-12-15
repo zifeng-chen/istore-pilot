@@ -953,9 +953,13 @@ def _sample_once() -> None:
         pair = (flow["fwd_bytes"], flow["rev_bytes"])
         prev = _flow_prev.get(key)
         if prev is None:
-            # 首次见到这条流时字节数是从连接建立起累计的历史值，不能算成新增流量，
-            # 否则刚部署完那一下会看到几十 MB/s 的假峰值
-            d_fwd, d_rev = (0, 0) if first else (flow["fwd_bytes"], flow["rev_bytes"])
+            # conntrack 里的 bytes 是**连接建立以来**的累计值，不是本次采样的增量。
+            # 只有第一轮采样（first）能确定「这是部署前就存在的流」；但**中途丢掉
+            # _flow_prev**（进程重启、卡顿超过清理窗口、表被清空）时同样会走到这里，
+            # 那时如果按全量计入，一条跑了 50GB 的长连接会被重复累加好几次 ——
+            # 2026-12-14 就因此把一台 Mac 的累计刷到了 49TB。
+            # 所以这里一律记 0：新流无非损失第一轮（1 秒）的流量，脏数据却是永久的。
+            d_fwd, d_rev = 0, 0
         else:
             d_fwd = max(0, flow["fwd_bytes"] - prev[0])
             d_rev = max(0, flow["rev_bytes"] - prev[1])
@@ -1212,6 +1216,17 @@ def _build() -> list[dict]:
                 "conf": "high",
                 "source": "ap",
                 "ap": ap_row.get("ap", ""),
+                # 以下来自 AP 的客户端列表（vue_client_data）：实时速率取字符串，
+                # 字节数和在线秒数留 int —— 客户端自己格式化，服务端不猜单位
+                "up": ap_row.get("up", ""),
+                "down": ap_row.get("down", ""),
+                "up_bytes": ap_row.get("up_bytes", 0),
+                "down_bytes": ap_row.get("down_bytes", 0),
+                "online": ap_row.get("online", 0),
+                "last": ap_row.get("last", ""),
+                # Active=0 是接入表里的历史条目（登记过但当前不在线）
+                "active": ap_row.get("active", True),
+                "mesh": ap_row.get("mesh", ""),
             }
             if kind == "wired" and not ap_complete:
                 # 主节点把「经从节点接入」的无线客户端也报成 eth1，
