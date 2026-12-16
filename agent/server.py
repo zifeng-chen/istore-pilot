@@ -14,13 +14,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import (adblock, appfilter, apps, auth, cfgbak, clash, demo as demo_mod, tlscert,
                devices, hardware, lanedit, luci, mask, netapply, netcfg, power,
-               proxy, speedtest, subscriptions, sysinfo, system)
+               proxy, speedtest, subscriptions, sysinfo, system, update)
 from .config import get as cfg, load as load_cfg, save as save_cfg
 
 START_TS = time.time()
 
 # Agent 自身版本：随 ipk 一起发版，硬件详情页与「关于」都会显示
-VERSION = "0.4.7"
+VERSION = "0.4.8"
 
 # ---------------------------------------------------------------- 演示实例
 #
@@ -673,6 +673,10 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/v1/devices/wol":
                 self._json(devices.wol(str(body.get("mac", ""))))
 
+            # ---- agent 在线更新（apply 是写操作）
+            elif path == "/api/v1/update/apply":
+                self._json(update.apply())
+
             # ---- 电源与服务控制
             elif path == "/api/v1/power":
                 self._json(power.run(str(body.get("action", "")), str(body.get("confirm", ""))))
@@ -964,6 +968,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(system.firmware_check())
             elif path == "/api/v1/system/uploads":
                 self._json(system.uploads())
+
+            # ---- agent 在线更新（check/status 是只读）
+            elif path == "/api/v1/update/check":
+                self._json(update.check())
+            elif path == "/api/v1/update/status":
+                self._json(update.status())
+
+            # ---- 代理起停监控（后台页关代理时 App/LuCI 能读）
+            elif path == "/api/v1/proxy/watch":
+                self._json(adblock.proxy_watch())
 
             # ---- 电源与服务
             elif path == "/api/v1/power":
@@ -1275,6 +1289,11 @@ def serve(record: bool = False, demo: bool = False, demo_dir: str = "") -> None:
         # 放在开机这里起，而不是等 App 来读状态 —— 断网时 App 恰恰是最晚知道的
         try:
             adblock.ensure_watchdog()
+        except Exception:
+            pass
+        # 在线更新的后台检查：启动时查一次、之后每 6 小时，结果落 latest.json 给 LuCI 读
+        try:
+            update.start_background()
         except Exception:
             pass
 

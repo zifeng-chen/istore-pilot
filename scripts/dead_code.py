@@ -56,6 +56,9 @@ SKIP_NAMES = {
     # Shell（/etc/rc.common）
     "start_service", "stop_service", "reload_service", "service_triggers",
     "boot", "shutdown",
+    # LuCI controller 通过 `python3 -c 'from agent import update; update.apply_sync()'`
+    # 命令行调用，调用点在 deploy/ipk/luci/ 里，不在 agent/ 目录扫描范围内
+    "apply_sync",
     # 语言关键字被正则误当函数名时的兜底
     "if", "for", "while", "switch", "catch", "return", "new", "case",
 }
@@ -101,7 +104,9 @@ def check_py() -> list[dict]:
         return []
     r = subprocess.run(
         [sys.executable, "-m", "vulture", ".", "--exclude=.git,dist,build,node_modules",
-         "--min-confidence", "60"],
+         "--min-confidence", "60",
+         # apply_sync 由 LuCI controller（deploy/ipk/luci/）通过命令行调用，vulture 扫不到
+         "--ignore-names", "apply_sync"],
         cwd=ROOT, capture_output=True, text=True, timeout=120,
     )
     out = []

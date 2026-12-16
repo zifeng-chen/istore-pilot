@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""三端 + Agent 版本号统一管理。
+"""三端 + Agent 版本号管理。
 
 规则（用户 2026-10-26 定）：起点 0.1.0，**第三位满 10 进位**——
 0.1.0 → 0.1.1 → … → 0.1.9 → 0.2.0 → … → 0.2.9 → 0.3.0。
@@ -12,9 +12,13 @@
     python scripts/bump_version.py --next        # 自增一位并写入六处
     python scripts/bump_version.py --set 0.4.2   # 直接指定（只收 X.Y.Z 正式号）
     python scripts/bump_version.py --beta 03     # 0.4.6 → 0.4.6-beta03（内测包用）
+    python scripts/bump_version.py --agent       # 只升 agent 一位（App 三端不动）
 
 带 `-betaNN` 的号只用于本地/内测区分，`--next` 会先去掉后缀再进位，
 所以从 0.4.6-beta03 走到正式版是 0.4.7。
+
+Agent 是路由器后端，向后兼容（新 agent 能服务旧 App），所以允许 agent
+领先 App 单独发版 —— 用 `--agent`，只改 agent/server.py 的 VERSION。
 
 versionCode / BUILD 是单调递增整数，跟语义版本解耦：
 Android 不允许 versionCode 回退，所以它只加不减（当前 23 起）。
@@ -114,14 +118,35 @@ def write_all(name, code):
     return True
 
 
+def bump_agent_only():
+    """只升 agent/server.py 的 VERSION，App 三端不动。"""
+    p = path("agent")
+    with open(p, encoding="utf-8") as f:
+        s = f.read()
+    m = re.search(r'^VERSION = "([^"]+)"', s, flags=re.M)
+    if not m:
+        sys.exit("agent/server.py 里没找到 VERSION")
+    cur = m.group(1)
+    new_agent = next_version(cur)
+    s2 = re.sub(r'^VERSION = "[^"]+"', f'VERSION = "{new_agent}"', s, count=1, flags=re.M)
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        f.write(s2)
+    return cur, new_agent
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--next", action="store_true", help="自增一位")
     ap.add_argument("--set", metavar="X.Y.Z", help="直接指定版本号")
     ap.add_argument("--beta", metavar="NN", help="在当前版本上加 -betaNN 后缀（内测包）")
+    ap.add_argument("--agent", action="store_true", help="只升 agent 一位（App 三端不动）")
     a = ap.parse_args()
 
     name, code = read_all()
+    if a.agent:
+        cur, new_agent = bump_agent_only()
+        print(f"✓ agent {cur} → {new_agent}（App 三端保持 {name} 不动）")
+        return
     if a.set:
         new_name = a.set
         if not re.fullmatch(r"\d+\.\d+\.\d", new_name):

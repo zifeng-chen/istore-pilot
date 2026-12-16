@@ -458,6 +458,50 @@ def _clash_aaaa() -> bool:
     return False
 
 
+#: OpenClash 起停监控（不管 AGH 是否接管都要盯）：后台页/命令行关代理时 App 感知不到
+_PROXY = {"running": None, "at": 0.0}
+
+
+def _openclash_running() -> bool:
+    """OpenClash 是否真的在跑：enable=1 且 7874 端口在听。"""
+    code, out = _run(["uci", "get", "openclash.config.enable"], timeout=5)
+    enabled = code == 0 and out.strip() == "1"
+    return enabled and _port_open("127.0.0.1", 7874, timeout=0.4)
+
+
+def _watch_proxy() -> None:
+    """监控 OpenClash 起停，停了做收尾。
+
+    主要防一种情况：用户在 LuCI 后台页（不是 App）关掉 OpenClash，App 无感知，
+    dnsmasq 上游若还指着 7874（OpenClash 接管 DNS 时）就会全网络解析失败。
+    检测到「代理停了」，就把 dnsmasq 上游切回公共 DNS，保住网。
+    不主动 flush 防火墙（实测 stop 脚本会清干净 redirect），避免瞎动。
+    """
+    running = _openclash_running()
+    if running == _PROXY["running"]:
+        return
+    prev = _PROXY["running"]
+    _PROXY["running"] = running
+    _PROXY["at"] = time.time()
+    if running:
+        _guard_log("OpenClash 已启动")
+        return
+    if prev is None:
+        return  # 首次观察，不当作「被关闭」
+    _guard_log("检测到 OpenClash 被外部停止，检查 DNS 收尾")
+    up = _dnsmasq_upstream()
+    if up and ":7874" in up:
+        _run(["uci", "set", "dhcp.@dnsmasq[0].server=223.5.5.5"], timeout=5)
+        _run(["uci", "commit", "dhcp"], timeout=5)
+        _run(["/etc/init.d/dnsmasq", "restart"], timeout=60)
+        _guard_log("dnsmasq 上游已从 %s 切回公共 DNS" % up)
+
+
+def proxy_watch() -> dict:
+    """给接口/界面读：代理当前是否在跑、最后变化时间。"""
+    return dict(_PROXY)
+
+
 def _heal_upstream() -> bool:
     """AGH 上游不能写死代理端口：代理一关，7874 没人听，AGH 全部 SERVFAIL，
     整个网络的 DNS 一起挂掉（只有不查 DNS 的 IoT 看起来正常）。
@@ -992,6 +1036,7 @@ def _watch_loop():
             if not _installed():
                 continue
             _WATCH["checks"] += 1
+            _watch_proxy()          # 无论 AGH 是否接管，都盯 OpenClash 起停
             if _dnsmasq_port() == 53:
                 continue                     # dnsmasq 还在 53，一切正常
             holder = _listening_53()

@@ -88,6 +88,18 @@ if vf then
 	vf:close()
 end
 
+-- 在线更新：agent 每 6 小时查一次 GitHub 最新版写这里，有新版就显示「可更新」
+local update_hint = nil
+local lf = io.open("/etc/istore-agent/data/latest.json", "r")
+if lf then
+	local ltxt = lf:read("*a")
+	lf:close()
+	local lok, ldata = pcall(function() return require("luci.jsonc").parse(ltxt) end)
+	if lok and type(ldata) == "table" and ldata.has_update and ldata.latest then
+		update_hint = tostring(ldata.latest)
+	end
+end
+
 -- ---------------------------------------------------------------- 服务运行时长
 -- 原来这里用 `sys.exec("pgrep ...")` 拿到 PID 再拼文件路径，
 -- 但 luci.sys.exec **不会去掉结尾换行**，于是路径变成 "/proc/1234\n/stat"，
@@ -245,7 +257,7 @@ body.dark .ia-dlg, [data-darkmode="true"] .ia-dlg { background:#1b1d21; color:#e
 	</div>
 	<div class="ia-box">
 		<div class="k">版本</div>
-		<div class="v">v<%= version %></div>
+		<div class="v">v<%= version %><% if update_hint then %> <span class="ia-tag">可更新 v<%= update_hint %></span><% end %></div>
 	</div>
 	<div class="ia-box">
 		<div class="k">运行时长</div>
@@ -286,6 +298,7 @@ body.dark .ia-dlg, [data-darkmode="true"] .ia-dlg { background:#1b1d21; color:#e
 
 <div class="ia-actions">
 	<button type="button" class="ia-btn" id="ia-dl-open">下载 App</button>
+	<a class="ia-btn ghost" href="<%= luci.dispatcher.build_url("admin/services/istore_agent/update") %>">检查更新</a>
 	<button type="button" class="ia-btn ghost" id="ia-restart"
 		data-url="<%= luci.dispatcher.build_url("admin/services/istore_agent/restart") %>">重启服务</button>
 </div>

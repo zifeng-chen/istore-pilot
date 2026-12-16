@@ -33,6 +33,10 @@ function index()
 	entry({"admin", "services", "istore_agent", "tls"},
 		call("action_tls")).leaf = true
 
+	-- 在线更新：状态页「检查更新」按钮打到这，同步跑 apply_sync
+	entry({"admin", "services", "istore_agent", "update"},
+		call("action_update")).leaf = true
+
 end
 
 function action_restart()
@@ -72,6 +76,11 @@ function action_tls()
 		luci.sys.call(cmd .. "mode " .. t .. " >/dev/null 2>&1")
 	end
 	luci.sys.call("/etc/init.d/istore-agent restart >/dev/null 2>&1")
+	luci.http.redirect(luci.dispatcher.build_url("admin/services/istore_agent/status"))
+end
+
+function action_update()
+	luci.sys.call("cd /usr/lib/istore-agent && python3 -c 'from agent import update; update.apply_sync()' >/tmp/istore-update.log 2>&1")
 	luci.http.redirect(luci.dispatcher.build_url("admin/services/istore_agent/status"))
 end
 
